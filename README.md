@@ -257,7 +257,7 @@ curl -s -b fin.cookies 'http://127.0.0.1:4173/api/audit?action=unauthorized_acce
 ```bash
 # 先 npm run seed 并启动服务，再为本次运行设置新的财务强密码（勿写入源码）
 E2E_NEW_FINANCE_PASSWORD='<测试用新强密码>' npm run test:e2e
-# 结果应全部通过（约 100 项断言）；脚本会修改演示数据，结束后可再次 npm run seed 恢复
+# 结果应全部通过（当前 103 项断言，含业务员通知中心与 SSE 实时订阅可达性）；脚本会修改演示数据，结束后可再次 npm run seed 恢复
 ```
 
 Supabase RLS 验证（若使用 Supabase 托管）：
