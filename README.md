@@ -2,7 +2,7 @@
 
 > 业务自助开户 · 一次录入 · 全套单证自动生成 · 财务在线审核后导出
 
-> **公网访问地址（Tailscale Funnel · HTTPS）**：<https://pc-202311041745.taile5b846.ts.net/>  
+> **公网访问地址（Tailscale Funnel · HTTPS）**：<https://settlement-cloud.taile5b846.ts.net/>  
 > **GitHub 源码仓库**：<https://github.com/globalvertical/settlement-docs>  
 > **GitHub Pages 入口**：<https://globalvertical.github.io/settlement-docs/>（自动跳转到公网运行地址）  
 > 公网环境与本地使用同一套 Node.js 后端、SQLite 数据库、对象存储目录与实时 SSE；业务员提交 / 撤回、财务修改 / 审核导出通过 SSE + 轮询同步到另一端，已实测业务员提交后财务端不刷新即可进入待审核并收到通知。
@@ -288,18 +288,20 @@ Supabase RLS 验证（若使用 Supabase 托管）：
 
 ## 9. 部署指南
 
-### 9.1 本次实际部署（Tailscale Funnel + GitHub）
+### 9.1 云端生产部署（腾讯云 + Tailscale Funnel + GitHub）
 
-本项目是一个**有状态**应用：SQLite 文件 + 上传文件 + ZIP + WPS COM/Python 子进程必须运行在带持久磁盘的 Windows 机器上。本轮已完成公网部署：
+本项目是一个**有状态**应用：SQLite 文件 + 上传文件 + ZIP + WPS COM/Python 子进程运行在带持久磁盘的 Windows 机器上。现已迁移到腾讯云 7×24 Windows 服务器，**不再依赖个人电脑开机或本地 VPN**。
 
-- **公网地址**：`https://pc-202311041745.taile5b846.ts.net/`，由本机 Tailscale Funnel 将 HTTPS 流量转发到 `http://127.0.0.1:4173`。Tailscale 账号 `globalvertical@github`，tailnet `globalvertical.github`，机器名 `pc-202311041745`。Funnel 由 Tailscale 守护进程托管，本机开机并登录 Tailscale 后自动保持；查看状态：`tailscale funnel status`；关闭：`tailscale funnel --https=443 off`。
-- **GitHub 源码仓库**：`https://github.com/globalvertical/settlement-docs`，`docs/index.html` 作为 GitHub Pages 入口自动跳转到公网运行地址；GitHub Pages 地址 `https://globalvertical.github.io/settlement-docs/`。
-- **OAuth 回调**：GitHub OAuth App `GlobalVertical Settlement Docs (Local)` 已登记 `https://pc-202311041745.taile5b846.ts.net/api/auth/github/callback`（公网）与 `http://127.0.0.1:4173/api/auth/github/callback`（本地）。`APP_ORIGIN=https://pc-202311041745.taile5b846.ts.net`、`COOKIE_SECURE=auto`，Cookie 使用 `Secure; HttpOnly; SameSite=Lax`。
-- **实时同步**：公网页面加载同源 `/api` 与 SSE `/api/events`；业务员提交后，财务端通过 SSE 即时收到 `business_submitted` 事件并刷新待审核队列/弹窗提醒；财务修改/审核/作废后，业务员端收到 `finance_edited` / `business_approved` / `business_voided` 并刷新预览与通知；另有 18–25 秒轮询兜底。
-- **公网实时同步自查（已跑通）**：业务员端撤回 2054 业务后，财务端**未刷新页面**，待审核队列由 4 笔自动变为 3 笔且该行消失；业务员端重新提交后，财务端队列自动回到 4 笔、WKLEILA261211 行重新出现，并弹出“新提交的结汇业务待审核”提醒。业务员端与财务端 `GET /api/businesses/:id` 返回的合同号、买方、金额、品名、六份单证与版本数完全一致。测试期间临时关闭财务强制改密标志，结束后已恢复；财务初始密码未变，2054 最终仍为待审核。证据截图：[22-public-realtime-sync.png](docs/screenshots/22-public-realtime-sync.png)。
-- **本地地址**：`http://127.0.0.1:4173`（也可直接使用；OAuth 管理员入口请优先用公网地址）。
-- 进程管理：`npm run build && npm start`，或使用 pm2 / NSSM / Windows 任务计划守护 `node server/index.js`。
-- 更换域名或隧道时，请同步更新 `.env` 的 `APP_ORIGIN`、`GITHUB_CALLBACK_URL`，并到 GitHub OAuth App 加入新的回调地址，重启服务。
+- **公网地址**：`https://settlement-cloud.taile5b846.ts.net/`。云端 Tailscale 节点 `settlement-cloud` 加入 `globalvertical.github` tailnet，由其 Funnel 将 HTTPS 流量转发到云端 `http://127.0.0.1:4173`。Tailscale 服务以 unattended 模式开机自启，无需本机在线。查看状态：`tailscale status`、`tailscale funnel status`。
+- **云服务器**：腾讯云 CVM（上海二区，Windows Server 2019 数据中心版 64 位中文版，标准型 S5，2 核 2G，50GB 系统盘，3Mbps）。属腾讯云新用户 1 个月免费试用，**2027-01-23 到期**，到期前需在腾讯云控制台续费或迁移；实例已重置强密码并配置 Windows 登录。
+- **运行环境**：Node.js v24.22.0、Python 3.12.10（python-docx / openpyxl / PyMuPDF）、WPS Office 12.1.0.30323（COM 已注册）、Tailscale 1.106.6。项目目录 `C:\apps\settlement-docs`；SQLite `data\settlement.sqlite`、模板 `data\templates`、上传文件 `data\uploads` 均在 C 盘持久化。
+- **进程守护**：Windows 任务计划 `SettlementDocsCloud` 在系统启动时以 Administrator 身份运行 `start-cloud.cmd`，执行 `node server\index.js` 并写入 `data\cloud-server.log`。重启/查看命令（管理员 PowerShell）：`Stop-ScheduledTask SettlementDocsCloud`、`Start-ScheduledTask SettlementDocsCloud`、`Get-ScheduledTask SettlementDocsCloud`。已实测重启服务器后应用、WPS 预览与 Funnel 均自动恢复。
+- **GitHub 源码仓库**：`https://github.com/globalvertical/settlement-docs`；GitHub Pages 入口 `https://globalvertical.github.io/settlement-docs/` 由 `docs/index.html` 自动跳转到云端地址。
+- **OAuth 回调**：GitHub OAuth App `GlobalVertical Settlement Docs` 已添加 `https://settlement-cloud.taile5b846.ts.net/api/auth/github/callback`（同时保留本地开发回调）。云端 `.env` 设置 `APP_ORIGIN=https://settlement-cloud.taile5b846.ts.net`、`GITHUB_CALLBACK_URL=https://settlement-cloud.taile5b846.ts.net/api/auth/github/callback`、`COOKIE_SECURE=auto`；云端直连 GitHub，不需要本机代理，`GITHUB_OAUTH_PROXY` 留空。管理员 GitHub OAuth 登录已在云端验证成功。
+- **实时同步**：公网页面加载同源 `/api` 与 SSE `/api/events`；业务员提交后，财务端通过 SSE 即时收到 `business_submitted` 事件并刷新待审核队列/弹窗提醒；财务修改/审核/作废后，业务员端收到 `finance_edited` / `business_approved` / `business_voided` 并刷新预览与通知；另有 18–25 秒轮询兜底。迁移前已在本地完成完整双端实时同步验收，证据截图：[22-public-realtime-sync.png](docs/screenshots/22-public-realtime-sync.png)。
+- **数据迁移**：从本地 SQLite 一致性快照迁移；迁移时含 9 个用户、6 笔业务、36 份单证、67 条审计日志、24 个模板文件记录、5 笔到账、4 个附件、8 条通知、6 个会话，数量与云端健康检查一致。业务员登录、数据库查询、xlsx/docx 模板经 WPS 生成 PDF 预览均已验证。迁移后新业务只写云端数据库；本机数据仅作为只读回退副本。
+- **本地地址**：`http://127.0.0.1:4173` 仅作开发/回退；迁移后本机旧 Tailscale Funnel 与本地生产服务停止，避免出现本地与云端两份数据。
+- **管理员密码**：云服务器安全组与 Windows 管理员凭据由项目负责人单独保管；不要把 `.env`、`data/` 或服务器登录信息提交到 GitHub。
 
 ### 9.2 Vercel / Cloudflare Pages / Netlify 免费层
 
@@ -315,7 +317,7 @@ Supabase RLS 验证（若使用 Supabase 托管）：
 
 `PORT`、`HOST`、`NODE_ENV`、`APP_ORIGIN`、`COOKIE_SECURE`、`PYTHON_BIN`、`POWERSHELL_BIN`、`DATA_DIR`、`MSEDGE_BIN`、`SESSION_SECRET`、`DEMO_USER_PASSWORD`、`FINANCE_INITIAL_PASSWORD`、`FINANCE_FORCE_CHANGE_ON_FIRST_LOGIN`、`ADMIN_GITHUB_USERNAMES`、`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、`GITHUB_CALLBACK_URL`、`GITHUB_OAUTH_PROXY`（可选，服务器只能经 HTTP 代理访问 github.com 时设置）、`SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`COMPANY_PHONE`（可选，初始化公司电话）。
 
-> 本次公网部署环境因本机直连 github.com 会被重置，`GITHUB_OAUTH_PROXY=http://127.0.0.1:10808` 指向本机系统 HTTP 代理，OAuth 令牌交换与 GitHub 用户信息请求经该代理出网；其它部署环境直连可用时留空即可。公网部署的 `APP_ORIGIN=https://pc-202311041745.taile5b846.ts.net`、`COOKIE_SECURE=auto`，GitHub OAuth App 同时登记了本地回调与公网回调。
+> 云端生产环境可直连 GitHub，`GITHUB_OAUTH_PROXY` 留空；本地开发环境如直连 github.com 会被重置，可按需设置 `GITHUB_OAUTH_PROXY=http://127.0.0.1:10808`。云端生产 `.env` 使用 `APP_ORIGIN=https://settlement-cloud.taile5b846.ts.net`、`COOKIE_SECURE=auto`；GitHub OAuth App 同时登记了云端回调与本地开发回调。
 
 - `.env.example` 只有变量名与说明，没有真实值。
 - `.env` 已被 `.gitignore` 忽略；生产环境请使用平台 Secrets 面板注入，不提交仓库、不写入镜像或日志。
