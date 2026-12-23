@@ -3,33 +3,122 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0F2740">
-  <title>结汇单证自动生成与财务审核系统</title>
-  <meta http-equiv="refresh" content="1; url=https://settlement-cloud.taile5b846.ts.net/">
+  <meta name="theme-color" content="#f7f1e6">
+  <title>Global Vertical · 结汇资料</title>
+  <meta name="description" content="业务一张 Excel，财务上传后批量生成六份结汇资料并按业务员导出 ZIP。原业务 / 财务审核系统入口仍然保留。">
+  <link rel="icon" type="image/png" href="./batch/logo.png">
   <style>
-    :root { color-scheme: light; }
+    :root { color-scheme: light; --navy:#122a44; --copper:#a46b2a; --cream:#f7f1e6; --paper:#fffdf9; --line:#e2d8c6; --muted:#6e7882; }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #F4EFE5; color: #0F2740; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
-    main { max-width: 560px; margin: 24px; padding: 42px 38px; background: #FFFCF7; border: 1px solid rgba(15, 39, 64, .12); border-radius: 22px; box-shadow: 0 24px 60px rgba(15, 39, 64, .12); text-align: center; }
-    .logo { width: 86px; height: 86px; border-radius: 20px; object-fit: cover; margin-bottom: 18px; }
-    .eyebrow { font-size: 11px; letter-spacing: .2em; color: #B07A3D; font-weight: 700; margin-bottom: 12px; }
-    h1 { font-family: Georgia, "Noto Serif SC", serif; font-size: 30px; line-height: 1.3; margin: 0 0 12px; }
-    p { margin: 0 0 22px; color: #526273; line-height: 1.8; font-size: 14px; }
-    a.btn { display: inline-block; padding: 13px 26px; border-radius: 999px; background: #0F2740; color: #fff; text-decoration: none; font-weight: 700; }
-    .hint { margin-top: 16px; font-size: 12px; color: #7B8896; }
+    body { margin:0; min-height:100vh; color:var(--navy); background:
+      radial-gradient(900px 460px at 88% -5%, rgba(196,148,91,.16), transparent 60%),
+      radial-gradient(700px 460px at -5% 50%, rgba(18,42,68,.055), transparent 60%), var(--cream);
+      font-family: "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; -webkit-font-smoothing:antialiased; }
+    .wrap { max-width:1160px; margin:0 auto; padding:28px 28px 48px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:68px; }
+    .brand { display:flex; align-items:center; gap:13px; }
+    .brand-box { width:122px; height:48px; display:grid; place-items:center; padding:7px 9px; background:#fff; border:1px solid rgba(18,42,68,.1); border-radius:12px; box-shadow:0 5px 16px rgba(18,42,68,.08); }
+    .brand img { width:100%; height:100%; object-fit:contain; display:block; }
+    .brand small { display:block; color:var(--copper); font-size:10px; letter-spacing:1.7px; font-weight:700; }
+    .brand strong { display:block; font-family:Georgia,"Times New Roman","Songti SC","SimSun",serif; font-size:18px; margin-top:2px; }
+    .top-note { font-size:11.5px; color:var(--muted); border:1px solid var(--line); background:rgba(255,253,249,.65); padding:7px 12px; border-radius:999px; }
+    main { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(340px,.8fr); gap:60px; align-items:start; }
+    .eyebrow { display:flex; align-items:center; gap:9px; color:var(--copper); font-size:11px; font-weight:700; letter-spacing:2px; margin-bottom:18px; }
+    .eyebrow i { width:26px; height:1px; background:var(--copper); display:block; }
+    h1 { font-family:Georgia,"Times New Roman","Songti SC","SimSun",serif; font-weight:600; font-size:clamp(37px,5vw,62px); line-height:1.13; letter-spacing:-.7px; margin:0 0 20px; }
+    h1 em { color:var(--copper); font-style:italic; }
+    .lead { color:#4d5e6c; font-size:16px; line-height:1.95; margin:0 0 27px; max-width:570px; }
+    .badges { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:34px; }
+    .badges span { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:999px; background:rgba(255,253,249,.66); padding:6px 11px; font-size:11.5px; color:#405262; }
+    .badges b { color:var(--copper); font-weight:700; }
+    .cta { display:flex; align-items:flex-start; gap:12px; padding:22px 22px; background:var(--navy); color:#fff; border-radius:18px; text-decoration:none; max-width:570px; box-shadow:0 18px 40px rgba(18,42,68,.2); transition:transform .17s ease, box-shadow .17s ease; }
+    .cta:hover { transform:translateY(-2px); box-shadow:0 24px 50px rgba(18,42,68,.25); }
+    .cta .num { font-family:Georgia,serif; font-size:20px; color:#e3b980; flex:0 0 auto; margin-top:1px; }
+    .cta strong { display:block; font-family:Georgia,"Songti SC","SimSun",serif; font-size:21px; font-weight:600; line-height:1.35; }
+    .cta p { margin:5px 0 0; color:rgba(255,255,255,.72); font-size:12px; line-height:1.65; }
+    .cta .arrow { margin-left:auto; color:#e3b980; font-size:21px; flex:0 0 auto; }
+    .side { background:rgba(255,253,249,.88); border:1px solid var(--line); border-radius:22px; padding:24px; box-shadow:0 20px 54px rgba(23,36,50,.08); }
+    .side .side-kicker { color:var(--copper); font-size:10.5px; letter-spacing:1.8px; font-weight:700; margin-bottom:12px; }
+    .side h2 { font-family:Georgia,"Songti SC","SimSun",serif; font-weight:600; font-size:25px; margin:0 0 8px; }
+    .side > p { color:var(--muted); font-size:12.5px; line-height:1.8; margin:0 0 18px; }
+    .step { display:flex; gap:11px; align-items:flex-start; padding:10px 0; border-top:1px solid #eee7da; }
+    .step b { font-family:Georgia,serif; font-size:15px; color:var(--copper); flex:0 0 21px; line-height:1.4; }
+    .step strong { display:block; font-size:12.5px; }
+    .step span { display:block; color:var(--muted); font-size:11px; line-height:1.65; margin-top:2px; }
+    .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; padding-top:15px; border-top:1px solid #eee7da; }
+    .links a { font-size:11.5px; color:var(--navy); text-decoration:none; border-bottom:1px solid #cdb89c; padding-bottom:1px; }
+    .links a:hover { color:var(--copper); }
+    .old { max-width:570px; margin:23px 0 0; padding-top:17px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; align-items:center; gap:9px 14px; font-size:11.5px; color:var(--muted); }
+    .old a { color:var(--navy); font-weight:600; text-decoration:none; border:1px solid var(--line); background:rgba(255,253,249,.7); padding:7px 11px; border-radius:9px; }
+    .old a:hover { border-color:var(--copper); color:var(--copper); }
+    footer { margin-top:58px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; color:#8a9299; font-size:10.5px; }
+    @media (max-width: 900px) {
+      .wrap { padding:20px 18px 34px; }
+      header { margin-bottom:38px; }
+      main { grid-template-columns:1fr; gap:30px; }
+      .lead { font-size:14.5px; }
+      .cta { max-width:none; padding:18px; }
+      .cta strong { font-size:19px; }
+      .top-note { display:none; }
+      .side { padding:19px; }
+      .old { max-width:none; }
+    }
   </style>
-  <script>
-    window.location.replace('https://settlement-cloud.taile5b846.ts.net/');
-  </script>
 </head>
 <body>
-  <main>
-    <img class="logo" src="./screenshots/01-login.png" alt="GlobalVertical">
-    <div class="eyebrow">GLOBAL VERTICAL · SETTLEMENT DOCS</div>
-    <h1>结汇单证自动生成<br>与财务审核系统</h1>
-    <p>GitHub Pages 入口正在把你带到已部署的完整系统。<br>业务员提交后，财务端会实时收到同一条业务与六份单证。</p>
-    <a class="btn" href="https://settlement-cloud.taile5b846.ts.net/">立即进入系统 →</a>
-    <div class="hint">公网系统地址：settlement-cloud.taile5b846.ts.net</div>
-  </main>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <a class="brand-box" href="./batch/"><img src="./batch/logo.png" alt="Global Vertical"></a>
+        <div><small>SETTLEMENT DOCS</small><strong>结汇资料</strong></div>
+      </div>
+      <span class="top-note">业务只填一张表 · 财务只看一个网页</span>
+    </header>
+
+    <main>
+      <section>
+        <div class="eyebrow"><i></i> NEW · 简化流程</div>
+        <h1>结汇资料，<br>现在只用<em>一张 Excel</em>。</h1>
+        <p class="lead">业务在 Excel 里按单号填好必填项，财务把同一个文件拖进网页。系统自动识别每单的收款抬头，批量生成形式发票、合同、承诺书、款项性质确认书、提单、装箱单，按业务员打包导出。</p>
+        <div class="badges">
+          <span><b>01</b> 无需登录</span>
+          <span><b>02</b> 自动识别四套收款抬头</span>
+          <span><b>03</b> 预览 · 修改 · 按业务员导出 ZIP</span>
+        </div>
+        <a class="cta" href="./batch/">
+          <span class="num">→</span>
+          <div>
+            <strong>打开财务批量工作台</strong>
+            <p>上传 Excel → 识别单号 → 核对修改 → 导出 ZIP。所有处理都在浏览器本地完成。</p>
+          </div>
+          <span class="arrow">↗</span>
+        </a>
+        <div class="old">
+          <span>原业务 / 财务审核系统入口仍然保留，不影响已有功能：</span>
+          <a href="https://settlement-cloud.taile5b846.ts.net/" target="_blank" rel="noreferrer">进入原审核系统 ↗</a>
+        </div>
+      </section>
+
+      <aside class="side">
+        <div class="side-kicker">THE FLOW</div>
+        <h2>这次，只保留一条路</h2>
+        <p>不再需要业务端和财务端来回切换。Excel 是业务提交的唯一文件，网页是财务唯一的工作台。</p>
+        <div class="step"><b>1</b><div><strong>下载 Excel 模板</strong><span>四张工作表对应四套收款抬头，每行一个单号；表头带 * 的为必填。</span></div></div>
+        <div class="step"><b>2</b><div><strong>业务填写后交给财务</strong><span>同一个 Excel 可以包含多个业务员、多个抬头、多个单号。</span></div></div>
+        <div class="step"><b>3</b><div><strong>财务上传并核对</strong><span>逐单预览六份资料；改字段、存新版本、标记已核对，再导出。</span></div></div>
+        <div class="step"><b>4</b><div><strong>按业务员导出 ZIP</strong><span>每个业务员全部单号一个 ZIP，每个单号一个文件夹，六份单证 + 单证信息。</span></div></div>
+        <div class="links">
+          <a href="./batch/template.xlsx" download="结汇资料业务信息表_模板.xlsx">下载空白 Excel 模板</a>
+          <a href="./batch/example.xlsx" download="结汇资料业务信息表_填写示例.xlsx">下载填写示例</a>
+          <a href="https://github.com/globalvertical/settlement-docs" target="_blank" rel="noreferrer">GitHub 源码</a>
+        </div>
+      </aside>
+    </main>
+
+    <footer>
+      <span>Global Vertical · 结汇资料批量工作台 v1.0</span>
+      <span>米白 · 海军蓝 · 铜色</span>
+    </footer>
+  </div>
 </body>
 </html>

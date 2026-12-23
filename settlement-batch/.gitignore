@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.tmp/
+.npm-cache/
+qa-output/
+qa-batch-out/
+qa-pdf/
+qa-ui/
+qa-input/
+.env
+*.log

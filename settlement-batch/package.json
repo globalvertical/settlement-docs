@@ -1,0 +1,30 @@
+{
+  "name": "settlement-batch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "结汇资料批量工作台：业务用 Excel 填写，财务上传后批量生成、预览、修改并导出 ZIP",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5180",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5180",
+    "excel": "python tools/generate_excel.py",
+    "test": "node tools/test-domain.mjs"
+  },
+  "dependencies": {
+    "docx": "^9.5.1",
+    "docxtemplater": "^3.66.1",
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.468.0",
+    "pizzip": "^3.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "playwright-core": "^1.66.1",
+    "vite": "^6.0.7"
+  }
+}

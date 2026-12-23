@@ -1,5 +1,19 @@
 # 结汇单证自动生成与财务审核系统
 
+<!-- settlement-batch:start -->
+## 新增：简化版「Excel → 批量结汇工作台」
+
+按“业务只填一张 Excel，财务只用一个网页”的新要求，本仓库新增了独立的静态工作台（**原审核系统保持不变**）：
+
+- 在线工作台：<https://globalvertical.github.io/settlement-docs/batch/>
+- 空白 Excel 模板：[docs/batch/template.xlsx](docs/batch/template.xlsx)
+- 填写示例：[docs/batch/example.xlsx](docs/batch/example.xlsx)
+- 新工作台说明：[settlement-batch/README.md](https://github.com/globalvertical/settlement-docs/tree/main/settlement-batch)
+
+流程：业务在四张工作表按单号填写必填项 → 财务上传同一个 Excel → 按每一行的“收款抬头”自动匹配四套卖方/账户 → 生成形式发票、销售合同、承诺书、款项性质确认书、提单、装箱单 → 预览/修改 → 按业务员批量导出 ZIP。网页完全在浏览器本地处理，无需登录或后端。
+<!-- settlement-batch:end -->
+
+
 > 业务自助开户 · 一次录入 · 全套单证自动生成 · 财务在线审核后导出
 
 > **公网访问地址（Tailscale Funnel · HTTPS）**：<https://settlement-cloud.taile5b846.ts.net/>  

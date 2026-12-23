@@ -1,0 +1,143 @@
+{
+  "brand": {
+    "name": "Global Vertical",
+    "product": "结汇资料批量工作台",
+    "subtitle": "业务填写一张 Excel，财务上传后批量生成、核对、修改并导出",
+    "logo": "logo.png"
+  },
+  "documents": [
+    { "code": "invoice", "label": "形式发票 PI", "fileLabel": "形式发票PI", "short": "发票", "ext": "xlsx", "letter": false },
+    { "code": "contract", "label": "销售合同", "fileLabel": "销售合同", "short": "合同", "ext": "docx", "letter": false },
+    { "code": "commitment", "label": "承诺书", "fileLabel": "承诺书", "short": "承诺书", "ext": "docx", "letter": true },
+    { "code": "confirmation", "label": "款项性质确认书", "fileLabel": "款项性质确认书", "short": "确认书", "ext": "docx", "letter": true },
+    { "code": "bill_of_lading", "label": "提单", "fileLabel": "提单", "short": "提单", "ext": "xlsx", "letter": false },
+    { "code": "packing_list", "label": "装箱单", "fileLabel": "装箱单", "short": "装箱单", "ext": "docx", "letter": false }
+  ],
+  "families": {
+    "zaoyi": {
+      "seller_name_en": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+      "seller_name_cn": "长沙造谊进出口贸易有限公司",
+      "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
+      "contract_account": "431302888143000011292",
+      "invoice_account": "431302888143000011292",
+      "bank_name": "BANK OF COMMUNICATIONS HUNAN BRANCH",
+      "bank_address": "No.447, WUYI AVENUE ROAD, FURONG DISTRICT, CHANGSHA HUNAN, CHINA",
+      "swift_code": "COMMCNSHCSA",
+      "cnaps": "301551000018",
+      "postcode": "410005",
+      "confirmation_recipient": "交通银行湖南省分行",
+      "commitment_recipient": "交通银行长沙科大支行",
+      "invoice_account_style": "zaoyi"
+    },
+    "global": {
+      "seller_name_en": "Changsha Global Walker Supply Chain Management Co., Ltd",
+      "seller_name_cn": "长沙市环球沃客供应链管理有限公司",
+      "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
+      "contract_account": "431302888013002600913",
+      "invoice_account": "431899991010004221226",
+      "bank_name": "BANK OF COMMUNICATIONS HUNAN BRANCH",
+      "bank_address": "No.447, WUYI AVENUE ROAD, FURONG DISTRICT, CHANGSHA HUNAN, CHINA",
+      "swift_code": "COMMCNSHCSA",
+      "cnaps": "301551000018",
+      "postcode": "410005",
+      "confirmation_recipient": "交通银行湖南省分行",
+      "commitment_recipient": "交通银行长沙科大支行",
+      "invoice_account_style": "global"
+    }
+  },
+  "templates": [
+    {
+      "code": "zaoyi_company",
+      "name": "造谊收款-公司模板",
+      "sheet": "造谊-公司",
+      "short": "造谊 · 公司",
+      "family": "zaoyi",
+      "wording": "company",
+      "accent": "#B07A3D"
+    },
+    {
+      "code": "zaoyi_personal",
+      "name": "造谊收款-个人模板",
+      "sheet": "造谊-个人",
+      "short": "造谊 · 个人",
+      "family": "zaoyi",
+      "wording": "personal",
+      "accent": "#9A5B6B"
+    },
+    {
+      "code": "global_personal",
+      "name": "环球收款-个人模板",
+      "sheet": "环球-个人",
+      "short": "环球 · 个人",
+      "family": "global",
+      "wording": "personal",
+      "accent": "#4E6A86"
+    },
+    {
+      "code": "global_company",
+      "name": "环球收款-公司模板",
+      "sheet": "环球-公司",
+      "short": "环球 · 公司",
+      "family": "global",
+      "wording": "company",
+      "accent": "#1F5C63"
+    }
+  ],
+  "fields": [
+    { "key": "finance_template", "label": "收款抬头*", "required": true, "type": "select", "optionsFrom": "templates", "width": 23, "group": "单据", "hint": "决定我司卖方抬头与收款账户，来自系统内置的四套模板，可下拉选择。留空时自动使用所在工作表对应模板。" },
+    { "key": "sales_name", "label": "业务员*", "required": true, "type": "text", "width": 14, "group": "业务员", "hint": "用于按业务员筛选、分组与批量导出 ZIP。" },
+    { "key": "sales_name_en", "label": "业务员英文名（留空自动）", "required": false, "type": "text", "width": 20, "group": "业务员", "hint": "用于发票 ATTN；留空时自动使用业务员姓名。" },
+    { "key": "sales_phone", "label": "业务员电话*", "required": true, "type": "text", "width": 18, "group": "业务员" },
+    { "key": "sales_id_no", "label": "业务员身份证号*", "required": true, "type": "text", "width": 22, "group": "业务员" },
+    { "key": "contract_no", "label": "合同号*", "required": true, "type": "text", "width": 23, "group": "单据" },
+    { "key": "invoice_no", "label": "发票号（留空自动）", "required": false, "type": "text", "width": 23, "group": "单据", "hint": "留空时自动使用合同号。" },
+    { "key": "bl_no", "label": "提单号（留空自动）", "required": false, "type": "text", "width": 23, "group": "单据", "hint": "留空时自动使用合同号。" },
+    { "key": "contract_date", "label": "合同日期*", "required": true, "type": "date", "width": 13, "group": "单据" },
+    { "key": "invoice_date", "label": "发票日期*", "required": true, "type": "date", "width": 13, "group": "单据" },
+    { "key": "shipment_date", "label": "开船日期*", "required": true, "type": "date", "width": 13, "group": "单据" },
+    { "key": "bill_issue_date", "label": "提单签发日期*", "required": true, "type": "date", "width": 15, "group": "单据" },
+    { "key": "payment_date", "label": "付款日期*", "required": true, "type": "date", "width": 13, "group": "单据", "hint": "实际收款日期，用于承诺书、款项性质确认书。" },
+    { "key": "issue_date", "label": "出具日期*", "required": true, "type": "date", "width": 13, "group": "单据", "hint": "承诺书、款项性质确认书的落款日期。" },
+    { "key": "buyer_name", "label": "客户名称*", "required": true, "type": "text", "width": 30, "group": "客户", "hint": "英文名称与合同、发票、提单一致（个人填姓名）。" },
+    { "key": "buyer_is_person", "label": "客户类型*", "required": true, "type": "select", "options": ["公司", "个人"], "width": 12, "group": "客户", "hint": "公司客户：承诺书包含负责人签字条款；个人客户：不包含该条款。" },
+    { "key": "buyer_address", "label": "客户地址*", "required": true, "type": "text", "width": 36, "group": "客户" },
+    { "key": "buyer_phone", "label": "客户电话*", "required": true, "type": "text", "width": 18, "group": "客户" },
+    { "key": "buyer_contact", "label": "客户联系人", "required": false, "type": "text", "width": 16, "group": "客户", "hint": "用于发票 ATTN；留空时自动使用客户名称。" },
+    { "key": "responsible_person", "label": "负责人/签字人", "required": false, "type": "text", "width": 18, "group": "客户", "hint": "用于承诺书；留空时自动使用客户联系人或客户名称。" },
+    { "key": "payer_name", "label": "付款人名称", "required": false, "type": "text", "width": 28, "group": "客户", "hint": "用于款项性质确认书；留空时自动使用客户名称。" },
+    { "key": "country_cn", "label": "客户国家（中文）*", "required": true, "type": "select", "options": ["美国", "澳大利亚", "加拿大", "英国", "新西兰", "德国", "法国", "日本", "韩国", "新加坡", "马来西亚", "中国香港", "中国台湾"], "width": 16, "group": "客户" },
+    { "key": "country_en", "label": "客户国家（英文）*", "required": true, "type": "select", "options": ["American", "Australia", "Canadian", "British", "New Zealand", "German", "French", "Japanese", "Korean", "Singaporean", "Malaysian", "Hong Kong", "Taiwan"], "width": 17, "group": "客户", "hint": "销售合同英文适用法律使用，按参考模板填写（如 Australia、American）。" },
+    { "key": "destination_label", "label": "目的地代码*", "required": true, "type": "select", "options": ["USA", "AUS", "CAN", "GBR", "NZL", "DEU", "FRA", "JPN", "KOR", "SGP", "MYS", "HKG", "TWN"], "width": 14, "group": "客户" },
+    { "key": "pol", "label": "装运港*", "required": true, "type": "text", "width": 18, "group": "运输与货物", "hint": "与提单、装箱单一致，例如 YANTIAN,CHINA、SHEKOU,CHINA。" },
+    { "key": "pod", "label": "目的港*", "required": true, "type": "text", "width": 22, "group": "运输与货物", "hint": "与提单一致，例如 SYDNEY,AUSTRALIA、FREMANTLE,AUSTRALIA。" },
+    { "key": "bl_final_destination", "label": "最终目的地（留空=目的港）", "required": false, "type": "text", "width": 24, "group": "运输与货物", "hint": "提单 Final destination；留空时自动使用目的港。" },
+    { "key": "vessel_voyage", "label": "船名航次*", "required": true, "type": "text", "width": 28, "group": "运输与货物" },
+    { "key": "marks", "label": "唛头（默认 N/M）", "required": false, "type": "text", "width": 16, "group": "运输与货物", "hint": "留空时自动使用 N/M。" },
+    { "key": "goods_description", "label": "品名*", "required": true, "type": "text", "width": 34, "group": "运输与货物" },
+    { "key": "package_qty", "label": "包装数量*", "required": true, "type": "text", "width": 15, "group": "运输与货物", "hint": "例如 62 CTNS、1PKG、3 PACKS，建议带包装单位。" },
+    { "key": "gross_weight", "label": "毛重*", "required": true, "type": "text", "width": 14, "group": "运输与货物", "hint": "例如 2244 KGS 或 2244KGS。" },
+    { "key": "net_weight", "label": "净重（选填）", "required": false, "type": "text", "width": 14, "group": "运输与货物", "hint": "装箱单 N.W 列；如参考样例没有净重可留空。" },
+    { "key": "volume", "label": "体积*", "required": true, "type": "text", "width": 14, "group": "运输与货物", "hint": "例如 22 CBM。" },
+    { "key": "currency", "label": "币种*", "required": true, "type": "select", "options": ["USD", "CNY", "GBP", "EUR", "AUD", "HKD", "NZD", "CAD", "SGD", "JPY"], "width": 11, "group": "金额" },
+    { "key": "business_amount", "label": "合同/发票金额*", "required": true, "type": "number", "width": 17, "group": "金额", "hint": "合同总价与发票金额；使用纯数字，不要带币种符号。" },
+    { "key": "received_amount", "label": "实际到账金额*", "required": true, "type": "number", "width": 17, "group": "金额", "hint": "承诺书与款项性质确认书使用；如与发票金额不同请如实填写。" },
+    { "key": "confirmation_counterparty", "label": "确认书相对方（留空=客户名称）", "required": false, "type": "text", "width": 30, "group": "确认书", "hint": "款项性质确认书中“我司与…签订了合同”的相对方；如与买方不同请填写。" },
+    { "key": "confirm_check", "label": "确认书勾选（默认一致）", "required": false, "type": "select", "options": ["一致", "不一致"], "width": 22, "group": "确认书", "hint": "选择“一致”或“不一致”，对应确认书的勾选项。" },
+    { "key": "confirmation_note", "label": "确认书不一致说明（不一致时必填）", "required": false, "type": "text", "width": 42, "group": "确认书", "hint": "当确认书勾选为“不一致”时必填。" }
+  ],
+  "country_map": [
+    { "cn": "美国", "en": "American", "code": "USA" },
+    { "cn": "澳大利亚", "en": "Australia", "code": "AUS" },
+    { "cn": "加拿大", "en": "Canadian", "code": "CAN" },
+    { "cn": "英国", "en": "British", "code": "GBR" },
+    { "cn": "新西兰", "en": "New Zealand", "code": "NZL" },
+    { "cn": "德国", "en": "German", "code": "DEU" },
+    { "cn": "法国", "en": "French", "code": "FRA" },
+    { "cn": "日本", "en": "Japanese", "code": "JPN" },
+    { "cn": "韩国", "en": "Korean", "code": "KOR" },
+    { "cn": "新加坡", "en": "Singaporean", "code": "SGP" },
+    { "cn": "马来西亚", "en": "Malaysian", "code": "MYS" },
+    { "cn": "中国香港", "en": "Hong Kong", "code": "HKG" },
+    { "cn": "中国台湾", "en": "Taiwan", "code": "TWN" }
+  ]
+}

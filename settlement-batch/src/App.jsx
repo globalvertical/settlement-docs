@@ -1,0 +1,1021 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle, AlertTriangle, ArrowRight, BadgeCheck, Building2, Check, CheckCircle2,
+  ChevronRight, CircleAlert, ClipboardCheck, Download, Eye, FileSpreadsheet, FileText,
+  Files, FolderArchive, Info, Landmark, Layers, Loader2, LockKeyhole, Package,
+  Pencil, RefreshCw, RotateCcw, Save, ScrollText, Search, ShieldCheck, Ship,
+  Sparkles, UploadCloud, UserRound, Users, X, ZoomIn, ZoomOut,
+} from 'lucide-react';
+import {
+  CFG, FIELDS, FIELD_BY_KEY, TEMPLATES, TEMPLATE_BY_CODE, DOCUMENTS, REQUIRED_FIELDS,
+  resolveTemplate, cleanDirName,
+} from './domain/schema.js';
+import { parseWorkbook } from './domain/parser.js';
+import {
+  validateOrder, applyOrderDefaults, stripForOriginal,
+} from './domain/normalize.js';
+import { buildContext, fmtNum } from './domain/context.js';
+import { buildZip, groupBySales } from './domain/export.js';
+import { browserAssetLoader } from './domain/assets.js';
+import { docFileName } from './domain/documents.js';
+import DocumentPreview, { PREVIEW_HEADERS } from './components/DocumentPreview.jsx';
+
+const STORAGE_KEY = 'gv-settlement-batch-state-v1';
+const DOC_ICONS = {
+  invoice: FileText,
+  contract: ScrollText,
+  commitment: BadgeCheck,
+  confirmation: ClipboardCheck,
+  bill_of_lading: Ship,
+  packing_list: Package,
+};
+const GROUP_ORDER = ['单据', '业务员', '客户', '运输与货物', '金额', '确认书'];
+const GROUP_HINTS = {
+  单据: '编号、日期与收款抬头',
+  业务员: '用于按人批量导出',
+  客户: '买方与付款方',
+  运输与货物: '提单、装箱单口径',
+  金额: '合同/发票与到账金额',
+  确认书: '款项性质确认书',
+};
+
+function computeStats(orders) {
+  return {
+    orderCount: orders.length,
+    invalidCount: orders.filter((o) => o.issues.length > 0).length,
+    verifiedCount: orders.filter((o) => !o.issues.length && o.verified).length,
+    warningCount: orders.filter((o) => o.warnings.length > 0).length,
+    salesNames: [...new Set(orders.map((o) => o.sales_name).filter(Boolean))],
+    templateCounts: Object.fromEntries(
+      TEMPLATES.map((t) => [t.code, orders.filter((o) => o.templateCode === t.code).length]).filter(([, n]) => n > 0),
+    ),
+  };
+}
+
+function hydrateBatch(raw) {
+  if (!raw || !Array.isArray(raw.orders) || !raw.orders.length) return null;
+  for (const o of raw.orders) {
+    if (!Array.isArray(o.issues)) o.issues = [];
+    if (!Array.isArray(o.warnings)) o.warnings = [];
+    if (!o.templateCode) o.templateCode = resolveTemplate(o.finance_template)?.code || '';
+    if (!o.version) o.version = 1;
+    if (!o.originally) o.originally = stripForOriginal(o);
+  }
+  raw.orders.forEach((o) => validateOrder(o, raw.orders));
+  raw.stats = computeStats(raw.orders);
+  return raw;
+}
+
+function loadSavedBatch() {
+  try {
+    const s = localStorage.getItem(STORAGE_KEY);
+    if (!s) return null;
+    return hydrateBatch(JSON.parse(s));
+  } catch {
+    return null;
+  }
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function fmtMoney(n, currency = 'USD') {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return `${currency} —`;
+  return `${currency} ${v.toLocaleString('en-US', { maximumFractionDigits: 6 })}`;
+}
+
+function fmtDate(value) {
+  return value || '—';
+}
+
+function downloadBytes(bytes, fileName, mime) {
+  const blob = new Blob([bytes], { type: mime || 'application/zip' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function downloadTemplate(kind = 'template') {
+  const a = document.createElement('a');
+  a.href = `./${kind}.xlsx`;
+  a.download = kind === 'example' ? '结汇资料业务信息表_填写示例.xlsx' : '结汇资料业务信息表_模板.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function useToast() {
+  const [toast, setToast] = useState(null);
+  const timer = useRef(null);
+  const show = useCallback((type, title, message = '', ms = 3800) => {
+    if (timer.current) clearTimeout(timer.current);
+    setToast({ id: Date.now(), type, title, message });
+    timer.current = setTimeout(() => setToast(null), ms);
+  }, []);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  return { toast, show, dismiss: () => setToast(null) };
+}
+
+// ---------------------------------------------------------------------------
+// Top bar + brand
+// ---------------------------------------------------------------------------
+function Brand() {
+  return (
+    <div className="brand">
+      <div className="brand-logo"><img src="./logo.png" alt="Global Vertical" /></div>
+      <span className="brand-divider" />
+      <div className="brand-copy">
+        <strong>结汇资料批量工作台</strong>
+        <span>SETTLEMENT DOCS · BATCH DESK</span>
+      </div>
+    </div>
+  );
+}
+
+function TopBar({ view, onPickFile, busy, saved }) {
+  return (
+    <header className="topbar">
+      <div className="brand-button">
+        <Brand />
+      </div>
+      <div className="topbar-mid">
+        <span className="privacy-pill"><LockKeyhole size={13} /> 浏览器本地处理 · 文件不会上传服务器</span>
+      </div>
+      <div className="topbar-actions">
+        {view === 'workspace' ? (
+          <>
+            {saved ? <span className="saved-chip"><Check size={13} /> 已自动保存到本机</span> : null}
+            <button type="button" className="btn btn-ghost" onClick={() => downloadTemplate('template')}>
+              <Download size={15} /> Excel 模板
+            </button>
+            <button type="button" className="btn btn-outline" onClick={onPickFile} disabled={busy}>
+              <RefreshCw size={15} /> 替换 Excel
+            </button>
+          </>
+        ) : (
+          <a className="btn btn-ghost" href="https://github.com/globalvertical/settlement-docs" target="_blank" rel="noreferrer">
+            <FileText size={15} /> 项目仓库
+          </a>
+        )}
+      </div>
+    </header>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Upload landing
+// ---------------------------------------------------------------------------
+function UploadScreen({ onFile, busy, onPickFile, dragActive, setDragActive, error, pickRef }) {
+  return (
+    <main className="landing">
+      <section className="hero">
+        <div className="eyebrow"><span className="eyebrow-line" /> 业务一张表 · 财务一键出</div>
+        <h1>一张 Excel，<br /><em>批量出齐</em>六份结汇资料</h1>
+        <p className="hero-lead">
+          老板要的简单流程：业务在 Excel 里按单号填好必填项，财务把同一个文件上传到这里。
+          系统自动识别每个单号的收款抬头，批量生成六份单证，可预览、可修改、可按业务员打包导出。
+        </p>
+        <div className="hero-features">
+          <div><span><Layers size={17} /></span><div><strong>四套收款抬头</strong><small>造谊 / 环球 × 公司 / 个人</small></div></div>
+          <div><span><Files size={17} /></span><div><strong>六份单证全套</strong><small>PI · 合同 · 承诺书 · 确认书 · 提单 · 装箱单</small></div></div>
+          <div><span><ShieldCheck size={17} /></span><div><strong>抬头自查</strong><small>卖方与账号按模板强制带入</small></div></div>
+        </div>
+        <div className="hero-path">
+          <div className="path-step"><b>01</b><div><strong>业务填 Excel</strong><small>按工作表区分收款抬头，每行一笔单号</small></div></div>
+          <ArrowRight size={17} />
+          <div className="path-step"><b>02</b><div><strong>财务上传</strong><small>不用登录，不用业务端 / 财务端来回切换</small></div></div>
+          <ArrowRight size={17} />
+          <div className="path-step"><b>03</b><div><strong>核对并导出 ZIP</strong><small>按业务员筛选，多单批量下载</small></div></div>
+        </div>
+      </section>
+
+      <section className={`upload-card ${dragActive ? 'is-dragging' : ''}`}
+        onDragEnter={(e) => { e.preventDefault(); setDragActive(true); }}
+        onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
+        onDragLeave={(e) => { e.preventDefault(); if (e.currentTarget === e.target) setDragActive(false); }}
+        onDrop={(e) => { e.preventDefault(); setDragActive(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+      >
+        <div className="upload-topline">
+          <span className="upload-badge"><Sparkles size={14} /> 财务从这里开始</span>
+          <span className="upload-format">.xlsx / .xls</span>
+        </div>
+        <div className="dropzone" role="button" tabIndex={0} onClick={onPickFile}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPickFile(); } }}>
+          <div className="drop-icon">{busy ? <Loader2 size={30} className="spin" /> : <UploadCloud size={30} />}</div>
+          <h2>{busy ? '正在读取工作簿…' : '把填好的 Excel 拖到这里'}</h2>
+          <p>或点击选择文件，系统会自动按工作表与每行收款抬头识别单号</p>
+          <span className="pick-btn"><FileSpreadsheet size={16} /> {busy ? '解析中…' : '选择 Excel 文件'}</span>
+        </div>
+        {error ? <div className="inline-error"><AlertCircle size={16} /><span>{error}</span></div> : null}
+        <div className="upload-downloads">
+          <button type="button" className="download-tile primary" onClick={() => downloadTemplate('template')}>
+            <span><Download size={17} /></span>
+            <div><strong>下载空白 Excel 模板</strong><small>四套抬头工作表 · 40 个字段 · 200 行/表</small></div>
+          </button>
+          <button type="button" className="download-tile" onClick={() => downloadTemplate('example')}>
+            <span><FileSpreadsheet size={17} /></span>
+            <div><strong>下载填写示例</strong><small>四套参考单证的真实样例，可先照此试填</small></div>
+          </button>
+        </div>
+        <div className="upload-note">
+          <Info size={14} />
+          <span>Excel 是唯一需要业务填写的文件；网页不需要登录，也不会上传或保存到服务器。当前批次的修改会保存在这台电脑的浏览器中。</span>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Small UI atoms
+// ---------------------------------------------------------------------------
+function TemplatePill({ code, compact = false }) {
+  const t = TEMPLATE_BY_CODE[code];
+  if (!t) return <span className="tpl-pill is-unknown">未识别抬头</span>;
+  return (
+    <span className={`tpl-pill ${compact ? 'is-compact' : ''}`} style={{ '--tpl-color': t.accent }}>
+      <i />{t.name.replace('收款', '')}
+    </span>
+  );
+}
+
+function StatusBadge({ order }) {
+  if (order.issues.length) {
+    return <span className="status-pill is-error" title={order.issues.map((i) => i.message).join('\n')}><AlertCircle size={13} /> 需修正 {order.issues.length}</span>;
+  }
+  if (order.verified) return <span className="status-pill is-verified"><CheckCircle2 size={13} /> 已核对</span>;
+  return <span className="status-pill is-pending">待核对</span>;
+}
+
+function Toasts({ toast, onDismiss }) {
+  if (!toast) return null;
+  const Icon = toast.type === 'success' ? CheckCircle2 : toast.type === 'error' ? AlertCircle : Info;
+  return (
+    <div className={`toast toast-${toast.type}`} role="status">
+      <Icon size={18} />
+      <div><strong>{toast.title}</strong>{toast.message ? <p>{toast.message}</p> : null}</div>
+      <button type="button" onClick={onDismiss} aria-label="关闭提示"><X size={15} /></button>
+    </div>
+  );
+}
+
+function ProgressOverlay({ exporting }) {
+  if (!exporting) return null;
+  const pct = Math.max(0, Math.min(100, Math.round(exporting.pct || 0)));
+  return (
+    <div className="overlay export-overlay" role="dialog" aria-modal="true" aria-label="正在导出">
+      <div className="export-card">
+        <div className="export-icon"><Loader2 size={26} className="spin" /></div>
+        <div className="eyebrow">正在导出</div>
+        <h3>{exporting.title}</h3>
+        <p>{exporting.detail || '正在生成单证并打包…'}</p>
+        <div className="progress-track"><div className="progress-bar" style={{ width: `${pct}%` }} /></div>
+        <div className="export-foot"><span>{exporting.step || '生成中'}</span><b>{pct}%</b></div>
+        <small>请保持此页面打开。大型批次可能需要几十秒。</small>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Salesperson export dialog
+// ---------------------------------------------------------------------------
+function SalesExportModal({ batch, onClose, onExport, onShowIssues }) {
+  const groups = useMemo(() => groupBySales(batch.orders), [batch.orders]);
+  const stamp = useMemo(() => new Date().toLocaleDateString('zh-CN'), []);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="按业务员批量导出" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal sales-modal">
+        <div className="modal-head">
+          <div>
+            <div className="eyebrow">按业务员打包</div>
+            <h2>选择要导出的业务员</h2>
+            <p>每个 ZIP 只包含该业务员的全部单号，单号一个文件夹，六份单证 + 单证信息。</p>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><X size={20} /></button>
+        </div>
+        <div className="sales-list">
+          {groups.map(({ sales, items }) => {
+            const invalid = items.filter((o) => o.issues.length).length;
+            const totals = {};
+            for (const o of items) totals[o.currency || 'USD'] = (totals[o.currency || 'USD'] || 0) + (Number(o.business_amount) || 0);
+            return (
+              <div className="sales-row" key={sales}>
+                <div className="sales-avatar">{(sales || '未').slice(0, 1)}</div>
+                <div className="sales-main">
+                  <strong>{sales || '未填业务员'}</strong>
+                  <span>{items.length} 单 · 合计 {Object.entries(totals).map(([c, v]) => `${c} ${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`).join(' / ')}</span>
+                  {invalid ? (
+                    <button type="button" className="text-link danger" onClick={() => onShowIssues(sales)}>
+                      <AlertCircle size={13} /> {invalid} 单需先修正，不能漏单导出
+                    </button>
+                  ) : <span className="ok-line"><Check size={13} /> 全部可导出</span>}
+                </div>
+                <button type="button" className="btn btn-primary" disabled={invalid > 0}
+                  title={invalid ? '请先修正该业务员名下的问题单号' : `只导出 ${sales} 的全部单号`}
+                  onClick={() => onExport(items, sales)}>
+                  <FolderArchive size={16} /> 导出该业务员 ZIP
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="modal-foot-note">
+          <Info size={14} /> 若业务员名下有需修正的单号，该按钮会锁定，避免导出的 ZIP 漏单。修正后再导出即可。{stamp ? '' : ''}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Order detail / editor
+// ---------------------------------------------------------------------------
+function makeDraft(order) {
+  const d = {};
+  for (const f of FIELDS) d[f.key] = order[f.key] === null || order[f.key] === undefined ? '' : String(order[f.key]);
+  return d;
+}
+
+function draftToOrder(base, draft, allOrders) {
+  let o = { ...base, ...draft };
+  for (const key of ['business_amount', 'received_amount']) {
+    const v = draft[key];
+    o[key] = v === '' || v === null || v === undefined ? '' : (Number.isFinite(Number(v)) ? Number(v) : v);
+  }
+  const tpl = resolveTemplate(draft.finance_template);
+  o.templateCode = tpl?.code || '';
+  o.finance_template = tpl?.name || draft.finance_template || '';
+  o = applyOrderDefaults(o);
+  validateOrder(o, allOrders.map((x) => (x.id === base.id ? o : x)));
+  return o;
+}
+
+function FieldControl({ field, value, onChange, error }) {
+  const common = {
+    id: `edit-${field.key}`,
+    value: value ?? '',
+    onChange: (e) => onChange(e.target.value),
+    'aria-invalid': error ? 'true' : 'false',
+    className: error ? 'has-error' : '',
+  };
+  let control;
+  if (field.key === 'finance_template') {
+    control = (
+      <select {...common}>
+        {TEMPLATES.map((t) => <option key={t.code} value={t.name}>{t.name}</option>)}
+      </select>
+    );
+  } else if (field.type === 'select') {
+    const opts = field.key === 'buyer_is_person' ? ['公司', '个人'] : (field.options || []);
+    const extra = value && !opts.includes(value) ? [value] : [];
+    control = (
+      <select {...common}>
+        {opts.map((x) => <option key={x} value={x}>{x}</option>)}
+        {extra.map((x) => <option key={x} value={x}>{x}（当前值）</option>)}
+      </select>
+    );
+  } else if (field.type === 'date') {
+    control = <input type="date" {...common} />;
+  } else if (field.type === 'number') {
+    control = <input type="number" inputMode="decimal" min="0" step="0.01" {...common} />;
+  } else if (['buyer_address', 'goods_description', 'confirmation_note'].includes(field.key)) {
+    control = <textarea rows={field.key === 'confirmation_note' ? 3 : 2} {...common} />;
+  } else {
+    control = <input type="text" {...common} />;
+  }
+  const wide = ['finance_template', 'buyer_name', 'buyer_address', 'confirmation_counterparty', 'confirmation_note', 'goods_description', 'vessel_voyage', 'sales_id_no', 'payer_name'].includes(field.key);
+  return (
+    <div className={`form-field ${wide ? 'span-2' : ''} ${error ? 'has-error' : ''}`}>
+      <label htmlFor={`edit-${field.key}`}>
+        {field.label.replace(/\*/g, '')}
+        {field.required ? <em>*</em> : <small>选填</small>}
+        {field.hint ? <span className="hint-dot" title={field.hint}>?</span> : null}
+      </label>
+      {control}
+      {error ? <p className="field-error"><AlertCircle size={12} /> {error}</p> : null}
+    </div>
+  );
+}
+
+function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingle, onToast }) {
+  const [activeDoc, setActiveDoc] = useState('invoice');
+  const [draft, setDraft] = useState(() => makeDraft(order));
+  const [zoom, setZoom] = useState(0.78);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDraft(makeDraft(order));
+    setActiveDoc('invoice');
+    setSaving(false);
+  }, [order.id]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
+
+  const draftOrder = useMemo(() => draftToOrder(order, draft, allOrders), [order, draft, allOrders]);
+  const ctx = useMemo(() => buildContext(draftOrder), [draftOrder]);
+  const dirty = useMemo(() => FIELDS.some((f) => String(draft[f.key] ?? '') !== String(order[f.key] ?? '')), [draft, order]);
+  const errorsByKey = useMemo(() => {
+    const m = {};
+    for (const issue of draftOrder.issues) {
+      if (!m[issue.key]) m[issue.key] = issue.message;
+    }
+    return m;
+  }, [draftOrder.issues]);
+  const activeDocMeta = DOCUMENTS.find((d) => d.code === activeDoc);
+  const fileName = activeDocMeta && ctx ? docFileName(draftOrder, ctx, activeDocMeta) : '';
+
+  const setField = (key, value) => setDraft((d) => ({ ...d, [key]: value }));
+
+  const save = async () => {
+    if (draftOrder.issues.length) {
+      onToast('error', '还不能保存：请先修正标红的字段', draftOrder.issues[0].message);
+      return;
+    }
+    if (!dirty) {
+      onToast('info', '没有需要保存的修改');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await onSave(order, draftOrder);
+      if (saved) {
+        setDraft(makeDraft(saved));
+        onToast('success', '修改已保存，六份单证已重新生成', `当前为 v${saved.version}，已自动保存到本机浏览器。`);
+      }
+    } catch (e) {
+      onToast('error', '保存失败', e.message || String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = () => {
+    setDraft(makeDraft(order));
+    onToast('info', '已放弃未保存的修改');
+  };
+
+  const verify = async () => {
+    if (draftOrder.issues.length) {
+      onToast('error', '还有未修正的问题，不能标记已核对', draftOrder.issues[0].message);
+      return;
+    }
+    if (dirty) {
+      onToast('error', '请先保存当前修改，再标记已核对');
+      return;
+    }
+    const saved = await onVerify(order, !order.verified);
+    if (saved) onToast('success', saved.verified ? '已标记为核对无误' : '已取消核对标记');
+  };
+
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="单号详情" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal order-modal">
+        <div className="order-modal-head">
+          <div className="order-head-main">
+            <div className="eyebrow">单号资料 <span className="dot-sep">·</span> 来源 {order.sheetName} 第 {order.rowNumber} 行</div>
+            <div className="order-title-row">
+              <h2>{draft.contract_no || order.contract_no}</h2>
+              <TemplatePill code={draftOrder.templateCode} />
+              {order.verified ? <span className="status-pill is-verified"><CheckCircle2 size={13} /> 已核对</span> : null}
+              <span className="version-chip">v{order.version || 1}</span>
+              {dirty ? <span className="dirty-chip"><Pencil size={12} /> 有未保存修改</span> : null}
+            </div>
+            <p className="order-sub">{draft.buyer_name} · {fmtMoney(Number(draft.business_amount), draft.currency)} · 业务员 {draft.sales_name}</p>
+          </div>
+          <div className="order-head-actions">
+            <button type="button" className="btn btn-outline" disabled={order.issues.length > 0 || dirty}
+              title={dirty ? '请先保存当前修改' : '导出本单 ZIP'}
+              onClick={() => onExportSingle(draftOrder)}>
+              <Download size={15} /> 导出本单 ZIP
+            </button>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><X size={21} /></button>
+          </div>
+        </div>
+
+        <div className="order-modal-body">
+          <section className="preview-pane">
+            <div className="doc-tabs" role="tablist" aria-label="六份单证">
+              {DOCUMENTS.map((d) => {
+                const Icon = DOC_ICONS[d.code];
+                return (
+                  <button type="button" key={d.code} role="tab" aria-selected={activeDoc === d.code}
+                    className={`doc-tab ${activeDoc === d.code ? 'is-active' : ''}`} onClick={() => setActiveDoc(d.code)}>
+                    <Icon size={15} /><span>{d.short}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="preview-toolbar">
+              <div><strong>{activeDocMeta?.label}</strong><span className="preview-file">{fileName}</span></div>
+              <div className="zoom-box">
+                <button type="button" className="icon-btn small" onClick={() => setZoom((z) => Math.max(0.55, Math.round((z - 0.08) * 100) / 100))} aria-label="缩小"><ZoomOut size={15} /></button>
+                <span>{Math.round(zoom * 100)}%</span>
+                <button type="button" className="icon-btn small" onClick={() => setZoom((z) => Math.min(1.15, Math.round((z + 0.08) * 100) / 100))} aria-label="放大"><ZoomIn size={15} /></button>
+              </div>
+            </div>
+            <div className="preview-scroll">
+              <div className="preview-zoom" style={{ zoom }}>
+                <DocumentPreview order={draftOrder} docType={activeDoc} />
+              </div>
+            </div>
+            <div className="preview-foot"><Eye size={13} /> 实时预览。导出的 ZIP 包含六份 Word / Excel 原件与单证信息。</div>
+          </section>
+
+          <section className="edit-pane">
+            <div className="edit-inner">
+              <div className="edit-head">
+                <div>
+                  <h3><Pencil size={17} /> 修改资料</h3>
+                  <p>改完保存，系统会按这笔单号重新生成全部六份资料；保存会生成新版本。</p>
+                </div>
+                {draftOrder.issues.length === 0 ? <span className="ready-chip"><Check size={13} /> 字段完整</span>
+                  : <span className="fix-chip"><AlertCircle size={13} /> {draftOrder.issues.length} 项需修正</span>}
+              </div>
+
+              {draftOrder.issues.length > 0 ? (
+                <div className="issue-banner error">
+                  <AlertCircle size={17} />
+                  <div><strong>请先修正以下问题</strong>
+                    <ul>{draftOrder.issues.slice(0, 5).map((i, n) => <li key={n}>{i.message}</li>)}{draftOrder.issues.length > 5 ? <li>还有 {draftOrder.issues.length - 5} 项…</li> : null}</ul>
+                  </div>
+                </div>
+              ) : null}
+              {draftOrder.warnings.length > 0 ? (
+                <div className="issue-banner warning">
+                  <AlertTriangle size={17} />
+                  <div><strong>请核对提示（不阻断保存和导出）</strong>
+                    <ul>{draftOrder.warnings.slice(0, 4).map((i, n) => <li key={n}>{i.message}</li>)}</ul>
+                  </div>
+                </div>
+              ) : null}
+
+              {GROUP_ORDER.map((group) => (
+                <div className="form-group" key={group}>
+                  <div className="form-group-head"><h4>{group}</h4><span>{GROUP_HINTS[group]}</span></div>
+                  <div className="form-grid">
+                    {FIELDS.filter((f) => f.group === group).map((f) => (
+                      <FieldControl key={f.key} field={f} value={draft[f.key]} error={errorsByKey[f.key]} onChange={(v) => setField(f.key, v)} />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="edit-actions">
+              <button type="button" className="btn btn-ghost" onClick={reset} disabled={!dirty || saving}>
+                <RotateCcw size={15} /> 放弃修改
+              </button>
+              <div className="edit-actions-right">
+                <button type="button" className={`btn ${order.verified ? 'btn-outline' : 'btn-very-light'}`} onClick={verify} disabled={saving}>
+                  <CheckCircle2 size={15} /> {order.verified ? '取消已核对' : '标记已核对'}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={save} disabled={saving || !dirty || draftOrder.issues.length > 0}>
+                  {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />} 保存修改
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main app
+// ---------------------------------------------------------------------------
+export default function App() {
+  const [batch, setBatch] = useState(loadSavedBatch);
+  const [view, setView] = useState(batch ? 'workspace' : 'upload');
+  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+  const [filters, setFilters] = useState({ sales: 'all', template: 'all', status: 'all', query: '' });
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [editingId, setEditingId] = useState(null);
+  const [salesModal, setSalesModal] = useState(false);
+  const [exporting, setExporting] = useState(null);
+  const [savedFlag, setSavedFlag] = useState(false);
+  const pickRef = useRef(null);
+  const { toast, show: showToast, dismiss } = useToast();
+
+  useEffect(() => {
+    if (!batch) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(batch));
+      setSavedFlag(true);
+      const t = setTimeout(() => setSavedFlag(false), 2000);
+      return () => clearTimeout(t);
+    } catch {
+      setSavedFlag(false);
+      return undefined;
+    }
+  }, [batch]);
+
+  // Clear selection when filters change so the visible selection is always unambiguous.
+  useEffect(() => { setSelectedIds(new Set()); }, [filters.sales, filters.template, filters.status]);
+
+  const pickFile = () => {
+    if (busy) return;
+    if (batch && batch.orders.length) {
+      const ok = window.confirm('替换 Excel 会重新读取新文件，当前批次里已手工修改的内容不会保留。继续？');
+      if (!ok) return;
+    }
+    pickRef.current?.click();
+  };
+
+  const handleFile = useCallback(async (file) => {
+    setUploadError('');
+    if (!file) return;
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      setUploadError('请选择 .xlsx 或 .xls 文件。建议使用本页下载的 Excel 模板。');
+      showToast('error', '文件格式不对', '请选择 .xlsx 或 .xls 文件。');
+      return;
+    }
+    setBusy(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = parseWorkbook(buf, file.name);
+      if (!parsed.orders.length) {
+        const noHeader = parsed.sheetReports.filter((r) => r.status === 'no-header').map((r) => r.sheetName);
+        const msg = noHeader.length
+          ? `没有识别到可用的单号数据。以下工作表缺少表头：${noHeader.join('、')}。请确认使用的是本页下载的模板。`
+          : '没有识别到单号数据。请检查工作表第 13 行表头是否完整，并在第 14 行起填写至少一行业务数据。';
+        setUploadError(msg);
+        showToast('error', '没有识别到单号', msg, 5500);
+        return;
+      }
+      const next = {
+        version: 1,
+        fileName: file.name,
+        fileSize: file.size,
+        uploadedAt: new Date().toISOString(),
+        orders: parsed.orders,
+        sheetReports: parsed.sheetReports,
+        stats: computeStats(parsed.orders),
+      };
+      setBatch(next);
+      setFilters({ sales: 'all', template: 'all', status: 'all', query: '' });
+      setSelectedIds(new Set());
+      setView('workspace');
+      setEditingId(null);
+      const invalid = next.stats.invalidCount;
+      showToast(invalid ? 'info' : 'success', invalid ? `已读取 ${next.orders.length} 个单号` : 'Excel 读取完成',
+        invalid ? `其中 ${invalid} 单有待修正项，逐单打开即可修改。` : `${next.stats.salesNames.length} 位业务员，${Object.keys(next.stats.templateCounts).length} 种收款抬头已识别。`, 5000);
+    } catch (e) {
+      const msg = `读取失败：${e.message || '文件格式异常或内容损坏'}`;
+      setUploadError(msg);
+      showToast('error', '读取 Excel 失败', e.message || '文件格式异常或内容损坏', 5500);
+    } finally {
+      setBusy(false);
+    }
+  }, [showToast]);
+
+  const updateOrder = useCallback((orderId, updater) => {
+    setBatch((prev) => {
+      if (!prev) return prev;
+      const orders = prev.orders.map((o) => (o.id === orderId ? updater(o) : o));
+      orders.forEach((o) => validateOrder(o, orders));
+      return { ...prev, orders, stats: computeStats(orders), lastModifiedAt: new Date().toISOString() };
+    });
+  }, []);
+
+  const saveOrder = async (baseOrder, draftOrder) => {
+    const current = batch;
+    if (!current) return null;
+    const keys = FIELDS.map((f) => f.key);
+    const now = new Date().toISOString();
+    const changed = keys.some((k) => String(draftOrder[k] ?? '') !== String(baseOrder[k] ?? '')) || draftOrder.templateCode !== baseOrder.templateCode;
+    const orders = current.orders.map((o) => {
+      if (o.id !== baseOrder.id) return o;
+      return {
+        ...o,
+        ...Object.fromEntries(keys.map((k) => [k, draftOrder[k]])),
+        templateCode: draftOrder.templateCode,
+        version: changed ? (o.version || 1) + 1 : (o.version || 1),
+        edited: changed ? true : o.edited,
+        verified: changed ? false : o.verified,
+        updatedAt: changed ? now : o.updatedAt,
+      };
+    });
+    orders.forEach((o) => validateOrder(o, orders));
+    setBatch({ ...current, orders, stats: computeStats(orders), lastModifiedAt: now });
+    return orders.find((o) => o.id === baseOrder.id) || null;
+  };
+
+  const verifyOrder = async (baseOrder, verified) => {
+    const current = batch;
+    if (!current) return null;
+    const orders = current.orders.map((o) => (o.id === baseOrder.id ? { ...o, verified } : o));
+    orders.forEach((o) => validateOrder(o, orders));
+    setBatch({ ...current, orders, stats: computeStats(orders), lastModifiedAt: new Date().toISOString() });
+    return orders.find((o) => o.id === baseOrder.id) || null;
+  };
+
+  const visibleOrders = useMemo(() => {
+    if (!batch) return [];
+    const q = filters.query.trim().toLowerCase();
+    return batch.orders.filter((o) => {
+      if (filters.sales !== 'all' && o.sales_name !== filters.sales) return false;
+      if (filters.template !== 'all' && o.templateCode !== filters.template) return false;
+      if (filters.status === 'issues' && o.issues.length === 0) return false;
+      if (filters.status === 'pending' && (o.issues.length > 0 || o.verified)) return false;
+      if (filters.status === 'verified' && !(o.issues.length === 0 && o.verified)) return false;
+      if (q) {
+        const hay = [o.contract_no, o.invoice_no, o.bl_no, o.buyer_name, o.sales_name, o.finance_template, o.pol, o.pod, o.goods_description, o.contract_date].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [batch, filters]);
+
+  const editingOrder = batch && editingId ? batch.orders.find((o) => o.id === editingId) : null;
+  const selectedValid = batch ? batch.orders.filter((o) => selectedIds.has(o.id) && !o.issues.length) : [];
+  const visibleValid = visibleOrders.filter((o) => !o.issues.length);
+  const allVisibleValidSelected = visibleValid.length > 0 && visibleValid.every((o) => selectedIds.has(o.id));
+  const activeSalesLabel = filters.sales === 'all' ? null : filters.sales;
+
+  const startExport = async (orders, mode, title, { closeSalesOnDone = false } = {}) => {
+    const list = orders.filter(Boolean);
+    if (!list.length) { showToast('error', '没有可导出的单号'); return; }
+    const invalid = list.filter((o) => o.issues.length);
+    if (invalid.length) {
+      showToast('error', `有 ${invalid.length} 个单号还需修正，不能导出`, invalid[0].issues[0].message);
+      return;
+    }
+    setExporting({ title, pct: 3, detail: '正在准备模板与单证数据…', step: '准备中' });
+    try {
+      const { zipName, data } = await buildZip(list, {
+        loader: browserAssetLoader,
+        mode,
+        onProgress: (p) => {
+          if (p.phase === 'order-start') {
+            setExporting({ title, pct: 5 + (p.index / Math.max(1, p.total)) * 85, detail: `正在生成 ${p.order.contract_no} · ${p.order.buyer_name}`, step: `第 ${p.index + 1} / ${p.total} 单` });
+          } else if (p.phase === 'order-done') {
+            setExporting({ title, pct: 5 + (p.index / Math.max(1, p.total)) * 85, detail: `已完成 ${p.order.contract_no}`, step: `第 ${p.index} / ${p.total} 单` });
+          } else if (p.phase === 'zip') {
+            setExporting({ title, pct: 94, detail: '正在压缩为 ZIP 文件…', step: '打包 ZIP' });
+          }
+        },
+      });
+      setExporting({ title, pct: 100, detail: `已生成 ${zipName}`, step: '完成' });
+      downloadBytes(data, zipName, 'application/zip');
+      await new Promise((r) => setTimeout(r, 280));
+      setExporting(null);
+      if (closeSalesOnDone) setSalesModal(false);
+      showToast('success', 'ZIP 已开始下载', `${list.length} 单 · ${zipName}`, 6000);
+    } catch (e) {
+      setExporting(null);
+      showToast('error', '导出失败', e.message || String(e), 6000);
+    }
+  };
+
+  const exportSelected = () => {
+    if (!selectedValid.length) { showToast('error', '请先勾选至少一个已完整的单号'); return; }
+    startExport(selectedValid, 'batch', `导出已选 ${selectedValid.length} 单`);
+  };
+
+  const exportSales = (items, sales) => {
+    startExport(items, 'batch', `按业务员导出：${sales}`, { closeSalesOnDone: true });
+  };
+
+  const exportSingle = (order) => {
+    startExport([order], 'single', `导出本单：${order.contract_no}`);
+  };
+
+  const resetFilters = () => setFilters({ sales: 'all', template: 'all', status: 'all', query: '' });
+
+  const stats = batch?.stats;
+  const sheetCount = batch?.sheetReports?.filter((r) => r.status === 'parsed').length || 0;
+
+  return (
+    <div className="app-shell">
+      <div className="bg-ornament bg-ornament-a" />
+      <div className="bg-ornament bg-ornament-b" />
+      <TopBar view={view} onPickFile={pickFile} busy={busy} saved={savedFlag} />
+      <input ref={pickRef} type="file" accept=".xlsx,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ''; }} />
+
+      {view === 'upload' ? (
+        <>
+          <UploadScreen onFile={handleFile} busy={busy} onPickFile={pickFile} dragActive={dragActive} setDragActive={setDragActive} error={uploadError} pickRef={pickRef} />
+          <section className="why-simple">
+            <div className="why-card"><span><Layers size={18} /></span><div><strong>没有业务端 / 财务端互通</strong><p>只有这一张网页；业务只在 Excel 里填写，财务只看这一处。</p></div></div>
+            <div className="why-card"><span><Building2 size={18} /></span><div><strong>抬头由系统判定</strong><p>四套收款台的卖方与账号内置在系统里，不靠手工抄；行内抬头决定用哪一套。</p></div></div>
+            <div className="why-card"><span><ShieldCheck size={18} /></span><div><strong>不改原系统</strong><p>新工作台独立运行；原来的业务 / 财务审核系统仍可按原方式使用。</p></div></div>
+          </section>
+        </>
+      ) : (
+        <main className="workspace">
+          <section className="workspace-head">
+            <div>
+              <div className="eyebrow"><span className="eyebrow-line" /> 当前批次</div>
+              <h1>{batch.fileName}</h1>
+              <p className="batch-sub">上传于 {fmtDateTime(batch.uploadedAt)} <span className="dot-sep">·</span> 已识别 {sheetCount} 个工作表 <span className="dot-sep">·</span> 共 {stats.orderCount} 个单号</p>
+            </div>
+            <div className="workspace-head-actions">
+              <button type="button" className="btn btn-outline" onClick={() => downloadTemplate('template')}>
+                <Download size={15} /> 下载空白模板
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setSalesModal(true)}>
+                <FolderArchive size={16} /> 按业务员批量导出
+              </button>
+              <button type="button" className="btn btn-light" onClick={exportSelected} disabled={!selectedValid.length}>
+                <Download size={15} /> 导出所选{selectedValid.length ? `（${selectedValid.length}）` : ''}
+              </button>
+            </div>
+          </section>
+
+          <section className="summary-grid">
+            <div className="summary-card">
+              <span className="summary-icon"><Files size={19} /></span>
+              <div><small>本批单号</small><strong>{stats.orderCount}</strong><p>{stats.salesNames.length} 位业务员</p></div>
+            </div>
+            <div className="summary-card">
+              <span className="summary-icon"><CheckCircle2 size={19} /></span>
+              <div><small>已核对</small><strong>{stats.verifiedCount}</strong><p>可随时导出</p></div>
+            </div>
+            <div className="summary-card">
+              <span className="summary-icon"><AlertCircle size={19} /></span>
+              <div><small>待修正</small><strong>{stats.invalidCount}</strong><p>必填项 / 格式问题</p></div>
+            </div>
+            <div className="summary-card summary-card-wide">
+              <div className="summary-wide-head"><small>收款抬头分布</small><span><Building2 size={15} /> 自动识别</span></div>
+              <div className="template-bars">
+                {TEMPLATES.map((t) => {
+                  const n = stats.templateCounts[t.code] || 0;
+                  return (
+                    <button type="button" key={t.code} className={`template-bar ${filters.template === t.code ? 'is-active' : ''}`}
+                      onClick={() => setFilters((f) => ({ ...f, template: f.template === t.code ? 'all' : t.code }))} title={`筛选 ${t.name}`}>
+                      <i style={{ background: t.accent }} /><span>{t.name.replace('收款', '')}</span><b>{n}</b>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {batch.sheetReports?.some((r) => r.status === 'no-header') ? (
+            <div className="sheet-warning"><AlertTriangle size={15} /> 有工作表未识别到表头，已跳过：{batch.sheetReports.filter((r) => r.status === 'no-header').map((r) => r.sheetName).join('、')}。系统只处理带模板表头的工作表。</div>
+          ) : null}
+
+          <section className="panel order-panel">
+            <div className="panel-head">
+              <div>
+                <div className="eyebrow">单号列表</div>
+                <h2>逐单核对或修改</h2>
+              </div>
+              <div className="panel-head-right">
+                <span className="selection-note">{selectedValid.length ? `已勾选 ${selectedValid.length} 个已完整的单号` : '勾选单号可单独导出；也可按业务员整批导出'}</span>
+                <div className="search-box">
+                  <Search size={16} />
+                  <input type="text" value={filters.query} onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))} placeholder="搜索单号 / 客户 / 业务员 / 港口 / 品名" aria-label="搜索单号" />
+                  {filters.query ? <button type="button" className="search-clear" onClick={() => setFilters((f) => ({ ...f, query: '' }))} aria-label="清空搜索"><X size={14} /></button> : null}
+                </div>
+              </div>
+            </div>
+
+            <div className="filter-row">
+              <div className="filter-group">
+                <span className="filter-label"><Users size={14} /> 业务员</span>
+                <div className="chip-row">
+                  <button type="button" className={`filter-chip ${filters.sales === 'all' ? 'is-active' : ''}`} onClick={() => setFilters((f) => ({ ...f, sales: 'all' }))}>全部 <b>{stats.orderCount}</b></button>
+                  {stats.salesNames.map((name) => (
+                    <button type="button" key={name} className={`filter-chip ${filters.sales === name ? 'is-active' : ''}`} onClick={() => setFilters((f) => ({ ...f, sales: name }))}>{name} <b>{batch.orders.filter((o) => o.sales_name === name).length}</b></button>
+                  ))}
+                </div>
+              </div>
+              <div className="filter-group filter-group-right">
+                <div className="segmented" role="group" aria-label="核对状态">
+                  {[['all', '全部'], ['issues', '需修正'], ['pending', '待核对'], ['verified', '已核对']].map(([k, label]) => (
+                    <button type="button" key={k} className={filters.status === k ? 'is-active' : ''} onClick={() => setFilters((f) => ({ ...f, status: k }))}>{label}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="table-wrap">
+              <table className="orders-table">
+                <thead>
+                  <tr>
+                    <th className="col-check">
+                      <input type="checkbox" aria-label="全选当前可导出的单号" checked={allVisibleValidSelected}
+                        onChange={(e) => {
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            for (const o of visibleValid) {
+                              if (e.target.checked) next.add(o.id); else next.delete(o.id);
+                            }
+                            return next;
+                          });
+                        }} disabled={!visibleValid.length} />
+                    </th>
+                    <th>单号 / 客户</th>
+                    <th>收款抬头</th>
+                    <th>业务员</th>
+                    <th>金额</th>
+                    <th>付款日期</th>
+                    <th>状态</th>
+                    <th className="col-action">预览 / 修改</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleOrders.map((o) => {
+                    const tpl = TEMPLATE_BY_CODE[o.templateCode];
+                    const invalid = o.issues.length > 0;
+                    return (
+                      <tr key={o.id} className={`${invalid ? 'row-invalid' : ''} ${selectedIds.has(o.id) ? 'is-selected' : ''}`} onClick={() => setEditingId(o.id)}>
+                        <td className="col-check" onClick={(e) => e.stopPropagation()}>
+                          <input type="checkbox" checked={selectedIds.has(o.id)} disabled={invalid}
+                            onChange={(e) => setSelectedIds((prev) => { const next = new Set(prev); if (e.target.checked) next.add(o.id); else next.delete(o.id); return next; })}
+                            aria-label={`选择 ${o.contract_no}`} />
+                        </td>
+                        <td>
+                          <div className="order-cell">
+                            <strong>{o.contract_no}</strong>
+                            <span>{o.buyer_name}</span>
+                            {o.edited ? <em><Pencil size={11} /> 财务已修改</em> : null}
+                          </div>
+                        </td>
+                        <td><TemplatePill code={o.templateCode} compact /></td>
+                        <td><span className="sales-cell">{o.sales_name}</span></td>
+                        <td><span className="amount-cell">{fmtMoney(Number(o.business_amount), o.currency)}</span></td>
+                        <td><span className="date-cell">{fmtDate(o.payment_date)}</span></td>
+                        <td>
+                          <div className="status-cell">
+                            <StatusBadge order={o} />
+                            {o.warnings.length ? <span className="warn-chip" title={o.warnings.map((w) => w.message).join('\n')}><AlertTriangle size={12} /> {o.warnings.length} 提示</span> : null}
+                          </div>
+                        </td>
+                        <td className="col-action"><button type="button" className="row-action" onClick={(e) => { e.stopPropagation(); setEditingId(o.id); }}><Eye size={15} /> 打开</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!visibleOrders.length ? (
+                <div className="empty-state">
+                  <Search size={26} />
+                  <h3>当前筛选下没有单号</h3>
+                  <p>可以调整业务员 / 抬头 / 状态筛选，或清空搜索条件。</p>
+                  <button type="button" className="btn btn-outline" onClick={resetFilters}>清空筛选</button>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="table-foot">
+              <span>当前显示 {visibleOrders.length} / {batch.orders.length} 单</span>
+              <span><Info size={13} /> 打开单号后可修改字段、保存新版本、标记已核对；未勾选的单号不参与“导出所选”。</span>
+            </div>
+          </section>
+
+          <footer className="workspace-footer">
+            <div><ShieldCheck size={15} /> 所有识别、生成、预览与导出都在本机浏览器内完成，Excel 内容不会上传服务器。</div>
+            <span>版本 v1.0 · 模板字段对照四套参考压缩包</span>
+          </footer>
+        </main>
+      )}
+
+      {salesModal && batch ? (
+        <SalesExportModal
+          batch={batch}
+          onClose={() => setSalesModal(false)}
+          onExport={exportSales}
+          onShowIssues={(sales) => { setSalesModal(false); setFilters({ sales, template: 'all', status: 'issues', query: '' }); }}
+        />
+      ) : null}
+
+      {editingOrder ? (
+        <OrderModal
+          key={editingOrder.id}
+          order={editingOrder}
+          allOrders={batch.orders}
+          onClose={() => setEditingId(null)}
+          onSave={saveOrder}
+          onVerify={verifyOrder}
+          onExportSingle={(o) => exportSingle(o)}
+          onToast={showToast}
+        />
+      ) : null}
+
+      {exporting ? <ProgressOverlay exporting={exporting} /> : null}
+      <Toasts toast={toast} onDismiss={dismiss} />
+    </div>
+  );
+}
