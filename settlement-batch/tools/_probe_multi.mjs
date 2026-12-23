@@ -1,0 +1,13 @@
+﻿import path from 'node:path';
+import { chromium } from 'playwright-core';
+const b=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
+const p=await b.newPage({viewport:{width:1500,height:1000},locale:'zh-CN'});
+await p.goto('http://127.0.0.1:5180/',{waitUntil:'networkidle'});
+await p.locator('input[type=file]').setInputFiles(['qa-input/multi-a.xlsx','qa-input/multi-b.xlsx']);
+await p.waitForSelector('.orders-table tbody tr'); await p.waitForTimeout(400);
+console.log('title', await p.locator('.workspace-head h1').innerText());
+console.log('rows', await p.locator('.orders-table tbody tr').count());
+console.log('first row', await p.locator('.orders-table tbody tr').first().innerText());
+await p.locator('.orders-table tbody tr').first().click(); await p.waitForSelector('.order-modal'); await p.waitForTimeout(300);
+console.log('eyebrow', await p.locator('.order-modal .order-head-main .eyebrow').innerText());
+await b.close();

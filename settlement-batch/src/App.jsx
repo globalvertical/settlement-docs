@@ -175,7 +175,7 @@ function TopBar({ view, onPickFile, busy, saved }) {
 // ---------------------------------------------------------------------------
 // Upload landing
 // ---------------------------------------------------------------------------
-function UploadScreen({ onFile, busy, onPickFile, dragActive, setDragActive, error, pickRef }) {
+function UploadScreen({ onFiles, busy, onPickFile, dragActive, setDragActive, error, pickRef }) {
   return (
     <main className="landing">
       <section className="hero">
@@ -203,7 +203,7 @@ function UploadScreen({ onFile, busy, onPickFile, dragActive, setDragActive, err
         onDragEnter={(e) => { e.preventDefault(); setDragActive(true); }}
         onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
         onDragLeave={(e) => { e.preventDefault(); if (e.currentTarget === e.target) setDragActive(false); }}
-        onDrop={(e) => { e.preventDefault(); setDragActive(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+        onDrop={(e) => { e.preventDefault(); setDragActive(false); const files = Array.from(e.dataTransfer.files || []); if (files.length) onFiles(files); }}
       >
         <div className="upload-topline">
           <span className="upload-badge"><Sparkles size={14} /> 财务从这里开始</span>
@@ -213,8 +213,8 @@ function UploadScreen({ onFile, busy, onPickFile, dragActive, setDragActive, err
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPickFile(); } }}>
           <div className="drop-icon">{busy ? <Loader2 size={30} className="spin" /> : <UploadCloud size={30} />}</div>
           <h2>{busy ? '正在读取工作簿…' : '把填好的 Excel 拖到这里'}</h2>
-          <p>或点击选择文件，系统会自动按工作表与每行收款抬头识别单号</p>
-          <span className="pick-btn"><FileSpreadsheet size={16} /> {busy ? '解析中…' : '选择 Excel 文件'}</span>
+          <p>可一次拖入多个业务员各自填好的 Excel；系统会自动合并，并按工作表与每行收款抬头识别单号</p>
+          <span className="pick-btn"><FileSpreadsheet size={16} /> {busy ? '解析中…' : '选择一个或多个 Excel'}</span>
         </div>
         {error ? <div className="inline-error"><AlertCircle size={16} /><span>{error}</span></div> : null}
         <div className="upload-downloads">
@@ -229,7 +229,7 @@ function UploadScreen({ onFile, busy, onPickFile, dragActive, setDragActive, err
         </div>
         <div className="upload-note">
           <Info size={14} />
-          <span>Excel 是唯一需要业务填写的文件；网页不需要登录，也不会上传或保存到服务器。当前批次的修改会保存在这台电脑的浏览器中。</span>
+          <span>一个或多个 Excel 都可以；网页不需要登录，也不会上传或保存到服务器。当前批次的修改会保存在这台电脑的浏览器中。</span>
         </div>
       </section>
     </main>
@@ -489,7 +489,7 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
       <div className="modal order-modal">
         <div className="order-modal-head">
           <div className="order-head-main">
-            <div className="eyebrow">单号资料 <span className="dot-sep">·</span> 来源 {order.sheetName} 第 {order.rowNumber} 行</div>
+            <div className="eyebrow">单号资料 <span className="dot-sep">·</span> 来源 {order.source?.fileName ? `${order.source.fileName} · ` : ''}{order.sheetName} 第 {order.rowNumber} 行</div>
             <div className="order-title-row">
               <h2>{draft.contract_no || order.contract_no}</h2>
               <TemplatePill code={draftOrder.templateCode} />
@@ -641,35 +641,62 @@ export default function App() {
     pickRef.current?.click();
   };
 
-  const handleFile = useCallback(async (file) => {
+  const handleFiles = useCallback(async (fileList) => {
+    const files = Array.from(fileList || []);
     setUploadError('');
-    if (!file) return;
-    if (!/\.(xlsx|xls)$/i.test(file.name)) {
-      setUploadError('请选择 .xlsx 或 .xls 文件。建议使用本页下载的 Excel 模板。');
-      showToast('error', '文件格式不对', '请选择 .xlsx 或 .xls 文件。');
+    if (!files.length) return;
+    const badFile = files.find((f) => !/\.(xlsx|xls)$/i.test(f.name));
+    if (badFile) {
+      const msg = `文件「${badFile.name}」不是 .xlsx / .xls。请选择 Excel 文件（建议使用本页下载的模板）。`;
+      setUploadError(msg);
+      showToast('error', '文件格式不对', msg);
       return;
     }
     setBusy(true);
     try {
-      const buf = await file.arrayBuffer();
-      const parsed = parseWorkbook(buf, file.name);
-      if (!parsed.orders.length) {
-        const noHeader = parsed.sheetReports.filter((r) => r.status === 'no-header').map((r) => r.sheetName);
+      const allOrders = [];
+      const sheetReports = [];
+      const filesMeta = [];
+      for (let fi = 0; fi < files.length; fi++) {
+        const file = files[fi];
+        const buf = await file.arrayBuffer();
+        let parsed;
+        try {
+          parsed = parseWorkbook(buf, file.name);
+        } catch (e) {
+          throw new Error(`文件「${file.name}」无法读取：${e.message || '格式异常或内容损坏'}`);
+        }
+        filesMeta.push({ name: file.name, size: file.size });
+        for (const report of parsed.sheetReports) sheetReports.push({ ...report, fileName: file.name });
+        for (const order of parsed.orders) {
+          allOrders.push({
+            ...order,
+            id: `F${fi}-${order.id}`,
+            source: { ...order.source, fileName: file.name, fileIndex: fi },
+          });
+        }
+      }
+      if (!allOrders.length) {
+        const noHeader = sheetReports.filter((r) => r.status === 'no-header');
+        const noHeaderText = noHeader.slice(0, 4).map((r) => `${r.sheetName}${files.length > 1 ? `（${r.fileName}）` : ''}`).join('、');
         const msg = noHeader.length
-          ? `没有识别到可用的单号数据。以下工作表缺少表头：${noHeader.join('、')}。请确认使用的是本页下载的模板。`
+          ? `没有识别到可用的单号数据。以下工作表缺少表头：${noHeaderText}。请确认使用的是本页下载的模板。`
           : '没有识别到单号数据。请检查工作表第 13 行表头是否完整，并在第 14 行起填写至少一行业务数据。';
         setUploadError(msg);
         showToast('error', '没有识别到单号', msg, 5500);
         return;
       }
+      // validate across all files so duplicate contract numbers are warned about
+      allOrders.forEach((o) => validateOrder(o, allOrders));
       const next = {
         version: 1,
-        fileName: file.name,
-        fileSize: file.size,
+        fileName: files.length === 1 ? files[0].name : `${files.length} 个 Excel 文件`,
+        fileNames: filesMeta.map((f) => f.name),
+        fileSize: filesMeta.reduce((s, f) => s + f.size, 0),
         uploadedAt: new Date().toISOString(),
-        orders: parsed.orders,
-        sheetReports: parsed.sheetReports,
-        stats: computeStats(parsed.orders),
+        orders: allOrders,
+        sheetReports,
+        stats: computeStats(allOrders),
       };
       setBatch(next);
       setFilters({ sales: 'all', template: 'all', status: 'all', query: '' });
@@ -677,25 +704,16 @@ export default function App() {
       setView('workspace');
       setEditingId(null);
       const invalid = next.stats.invalidCount;
-      showToast(invalid ? 'info' : 'success', invalid ? `已读取 ${next.orders.length} 个单号` : 'Excel 读取完成',
-        invalid ? `其中 ${invalid} 单有待修正项，逐单打开即可修改。` : `${next.stats.salesNames.length} 位业务员，${Object.keys(next.stats.templateCounts).length} 种收款抬头已识别。`, 5000);
+      showToast(invalid ? 'info' : 'success', `已读取 ${next.orders.length} 个单号`,
+        `${files.length > 1 ? `${files.length} 个文件 · ` : ''}${next.stats.salesNames.length} 位业务员，${Object.keys(next.stats.templateCounts).length} 种收款抬头已识别。${invalid ? `其中 ${invalid} 单待修正。` : ''}`, 5000);
     } catch (e) {
-      const msg = `读取失败：${e.message || '文件格式异常或内容损坏'}`;
+      const msg = e.message && e.message.startsWith('文件「') ? e.message : `读取失败：${e.message || '文件格式异常或内容损坏'}`;
       setUploadError(msg);
-      showToast('error', '读取 Excel 失败', e.message || '文件格式异常或内容损坏', 5500);
+      showToast('error', '读取 Excel 失败', msg, 5500);
     } finally {
       setBusy(false);
     }
   }, [showToast]);
-
-  const updateOrder = useCallback((orderId, updater) => {
-    setBatch((prev) => {
-      if (!prev) return prev;
-      const orders = prev.orders.map((o) => (o.id === orderId ? updater(o) : o));
-      orders.forEach((o) => validateOrder(o, orders));
-      return { ...prev, orders, stats: computeStats(orders), lastModifiedAt: new Date().toISOString() };
-    });
-  }, []);
 
   const saveOrder = async (baseOrder, draftOrder) => {
     const current = batch;
@@ -810,11 +828,11 @@ export default function App() {
       <div className="bg-ornament bg-ornament-a" />
       <div className="bg-ornament bg-ornament-b" />
       <TopBar view={view} onPickFile={pickFile} busy={busy} saved={savedFlag} />
-      <input ref={pickRef} type="file" accept=".xlsx,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ''; }} />
+      <input ref={pickRef} type="file" accept=".xlsx,.xls" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length) handleFiles(fs); e.target.value = ''; }} />
 
       {view === 'upload' ? (
         <>
-          <UploadScreen onFile={handleFile} busy={busy} onPickFile={pickFile} dragActive={dragActive} setDragActive={setDragActive} error={uploadError} pickRef={pickRef} />
+          <UploadScreen onFiles={handleFiles} busy={busy} onPickFile={pickFile} dragActive={dragActive} setDragActive={setDragActive} error={uploadError} pickRef={pickRef} />
           <section className="why-simple">
             <div className="why-card"><span><Layers size={18} /></span><div><strong>没有业务端 / 财务端互通</strong><p>只有这一张网页；业务只在 Excel 里填写，财务只看这一处。</p></div></div>
             <div className="why-card"><span><Building2 size={18} /></span><div><strong>抬头由系统判定</strong><p>四套收款台的卖方与账号内置在系统里，不靠手工抄；行内抬头决定用哪一套。</p></div></div>

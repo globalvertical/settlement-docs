@@ -129,3 +129,25 @@ bad_out = out.with_name("batch-9-invalid.xlsx")
 bad.save(bad_out)
 print(out, out.stat().st_size, "orders", len(expected))
 print(bad_out, bad_out.stat().st_size, "invalid sample")
+
+
+def write_new_workbook(orders_sample, out_path):
+    """Create a fresh workbook from the blank template and fill selected orders."""
+    wb2 = load_workbook(ROOT / "public/template.xlsx")
+    counters = {}
+    for sample in orders_sample:
+        code = sample["template"]
+        ws2 = wb2[SHEETS[code]]
+        r = counters.get(code, DATA_START)
+        counters[code] = r + 1
+        for col, val in row_for(ws2, sample):
+            ws2.cell(r, col).value = val
+    wb2.save(out_path)
+
+
+# Two separate files, as if two groups of salespeople sent their own Excel copies.
+multi_a = [s for s in expected if s["sales_name"] in ("李思", "王五")]
+multi_b = [s for s in expected if s["sales_name"] in ("潘芳", "袁巧", "李琴")]
+write_new_workbook(multi_a, out.with_name("multi-a.xlsx"))
+write_new_workbook(multi_b, out.with_name("multi-b.xlsx"))
+print("multi-a", len(multi_a), "multi-b", len(multi_b))

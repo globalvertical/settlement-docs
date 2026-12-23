@@ -407,6 +407,7 @@ a { color: inherit; }
 }
 .order-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 19px 22px 16px; border-bottom: 1px solid var(--line); background: var(--paper); flex: 0 0 auto; }
 .order-head-main { min-width: 0; }
+.order-head-main .eyebrow { text-transform: none; letter-spacing: 1.2px; }
 .order-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 5px; }
 .order-title-row h2 { font-family: var(--display-font); font-size: 26px; line-height: 1.22; font-weight: 600; color: var(--navy); margin: 0 4px 0 0; word-break: break-word; }
 .order-sub { margin: 5px 0 0; color: var(--muted); font-size: 12px; }

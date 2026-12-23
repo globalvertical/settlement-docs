@@ -116,13 +116,6 @@ export function normalizeOrderRow(raw, { sheetName = '', sheetTemplate = null, r
     tpl = sheetTemplate || null;
   }
   const templateCode = tpl?.code || '';
-  if (sheetTemplate && templateCode && sheetTemplate.code !== templateCode) {
-    warnings.push({
-      key: 'finance_template',
-      message: `所在工作表为“${sheetName || sheetTemplate.name}”，本行收款抬头为“${tpl.name}”，已按行内抬头生成，请确认`,
-      code: 'title_override',
-    });
-  }
 
   for (const [key, field] of Object.entries(FIELD_BY_KEY)) {
     if (key === 'finance_template') continue;
@@ -307,6 +300,16 @@ export function validateOrder(order, allOrders = null) {
   if (tpl) {
     const fam = FAMILIES[tpl.family];
     if (order.templateCode !== tpl.code) issues.push({ key: 'finance_template', message: '模板引用不一致' });
+    // If a row was moved to a different receipt title than its worksheet's
+    // default, the row title wins but the finance user must be told.
+    if (order.sheetTemplateCode && order.sheetTemplateCode !== tpl.code) {
+      const sheetTpl = TEMPLATES.find((x) => x.code === order.sheetTemplateCode);
+      warnings.push({
+        key: 'finance_template',
+        code: 'title_override',
+        message: `所在工作表默认抬头为“${sheetTpl?.name || order.sheetTemplateCode}”，本行收款抬头为“${tpl.name}”，已按行内抬头生成，请确认`,
+      });
+    }
     if (fam.seller_name_en && fam.contract_account && fam.invoice_account) {
       // no-op: identity is always resolved from config in context.js; this check
       // makes the self-check explicit for future template additions.
