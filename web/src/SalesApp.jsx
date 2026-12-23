@@ -65,7 +65,8 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
   const { confirm, confirmNode } = useConfirm();
 
   const business = detail;
-  const editable = business?.status === 'draft';
+  const editable = business?.status === 'draft' || business?.status === 'returned';
+  const isReturned = business?.status === 'returned';
   const currentTemplate = templates.find((t) => t.code === templateCode) || templates.find((t) => t.code === business?.finance_template);
   const currentProfile = profiles.find((p) => p.entity === (currentTemplate?.collection_entity || business?.template?.collection_entity));
 
@@ -203,7 +204,7 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
 
   const saveDraft = async (tplOverride = null, { silent = false } = {}) => {
     if (!selectedId) return null;
-    if (!editable) { if (!silent) toast?.({ type: 'info', title: '当前状态不可修改', message: '仅草稿业务可以编辑；待审核业务请先撤回。' }); return null; }
+    if (!editable) { if (!silent) toast?.({ type: 'info', title: '当前状态不可修改', message: '仅草稿或财务已打回的业务可以编辑；待审核业务请先撤回。' }); return null; }
     setSaving(true); setPageError('');
     const code = tplOverride || templateCode;
     try {
@@ -216,7 +217,7 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
       setPreviewCache({});
       setPreviewEpoch((n) => n + 1);
       await loadBusinesses({ keepSelection: true });
-      if (!silent) toast?.({ type: 'success', title: '草稿已保存', message: '右侧六份单证已按最新业务数据刷新。' });
+      if (!silent) toast?.({ type: 'success', title: isReturned ? '修改已保存' : '草稿已保存', message: isReturned ? '相关单证已按新资料生成新版本，请核对后重新提交财务审核。' : '右侧六份单证已按最新业务数据刷新。' });
       return r.business;
     } catch (e) {
       setPageError(e.message);
@@ -257,8 +258,9 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
         setDetail(r.business); setFields(r.business.fields || {}); setItems(r.business.items?.length ? r.business.items : [{ ...EMPTY_ITEM }]); setDirty(false);
       }
       const r = await api(`/api/businesses/${selectedId}/submit`, { method: 'POST' });
+      const wasReturned = isReturned;
       await refreshAfterChange(selectedId);
-      toast?.({ type: 'success', title: '已提交财务审核', message: '财务端“待审核队列”已实时出现该业务；审核期间业务员不可修改单证。' });
+      toast?.({ type: 'success', title: wasReturned ? '已重新提交财务审核' : '已提交财务审核', message: wasReturned ? '财务端“待审核队列”已实时重新出现该业务；此次修改已保存为新版本。' : '财务端“待审核队列”已实时出现该业务；审核期间业务员不可修改单证。' });
     } catch (e) {
       setPageError(e.message);
       if (e.data?.error?.missing?.length) toast?.({ type: 'error', title: '提交前请补全必填项', message: `缺少：${e.data.error.missing.join('、')}` });
@@ -441,14 +443,14 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
                 <div className="search-mini"><Search size={14} /><input value={filters.q} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} placeholder="搜索合同号 / 客户 / 发票号" /></div>
                 <div className="filter-row">
                   <select value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} aria-label="状态筛选">
-                    <option value="all">全部状态</option><option value="draft">草稿</option><option value="pending_review">待财务审核</option><option value="approved">审核通过</option><option value="voided">已作废</option>
+                    <option value="all">全部状态</option><option value="draft">草稿</option><option value="returned">财务已打回</option><option value="pending_review">待财务审核</option><option value="approved">审核通过</option><option value="voided">已作废</option>
                   </select>
                   <select value={filters.sort} onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value }))} aria-label="排序">
                     <option value="date_desc">日期新→旧</option><option value="date_asc">日期旧→新</option><option value="amount_desc">金额高→低</option><option value="amount_asc">金额低→高</option>
                   </select>
                 </div>
                 <div className="filter-status-row">
-                  {[['all', '全部'], ['draft', '草稿'], ['pending_review', '待审'], ['approved', '通过'], ['voided', '作废']].map(([k, l]) => (
+                  {[['all', '全部'], ['draft', '草稿'], ['returned', '打回'], ['pending_review', '待审'], ['approved', '通过'], ['voided', '作废']].map(([k, l]) => (
                     <button key={k} type="button" className={cls('chip-filter', filters.status === k && 'active')} onClick={() => setFilters((f) => ({ ...f, status: k }))}>{l}
                       {k !== 'all' && <em>{allBusinesses.filter((b) => b.status === k).length}</em>}
                     </button>
@@ -534,6 +536,16 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
               </div>
 
               {business.status === 'pending_review' && <InfoBanner tone="info" className="pane-banner">该业务已提交财务审核，表单已锁定；如确需修改请先点击“撤回审核”（仅待审核状态可撤回）。财务修改会生成新版本并实时通知您。</InfoBanner>}
+              {business.status === 'returned' && (
+                <div className="return-banner">
+                  <div className="return-banner-head"><CircleAlert size={17} /><strong>财务已打回，请修改后重新提交</strong>{business.return_count > 1 && <span>第 {business.return_count} 次打回</span>}</div>
+                  <p className="return-banner-reason">{business.return_reason || '财务未填写具体原因，请查看单证与审计日志。'}</p>
+                  {(business.return_docs || []).length > 0 && (
+                    <div className="return-banner-docs"><span>财务标记需重点检查的单证：</span>{business.return_docs.map((d) => <em key={d}>{DOC_META[d]?.label || d}</em>)}</div>
+                  )}
+                  <small>{business.returned_at ? `${fmtDateTime(business.returned_at)} · ${business.returned_by_name || '财务'}` : ''} · 可修改业务资料、货物明细并重新上传水单；如需更换财务抬头模板请联系财务。修改完成后点击下方“重新提交财务审核”。</small>
+                </div>
+              )}
               {business.status === 'approved' && <InfoBanner tone="success" className="pane-banner">财务已审核通过并导出，以下为已审核版本；您可下载整套 ZIP 或单份 PDF，不可再修改单证。</InfoBanner>}
               {business.status === 'voided' && <InfoBanner tone="error" className="pane-banner">该业务已被财务标记作废：{business.void_reason || '—'}（原始记录与审计日志保留，不可再修改或导出）。</InfoBanner>}
               {dirty && editable && <div className="dirty-banner"><span><CircleAlert size={15} />表单有未保存修改，右侧预览仍为上次保存的版本。</span><button type="button" className="btn btn-primary btn-xs" onClick={() => saveDraft()} disabled={saving}>{saving ? <Spinner size={13} /> : <Save size={13} />}立即保存并刷新</button></div>}
@@ -547,7 +559,7 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
                 <div className="template-select-row">
                   <div className="template-select-wrap" style={{ '--tpl': currentTemplate?.color || '#B07A3D' }}>
                     <span className="tpl-select-swatch" />
-                    <select value={templateCode} onChange={(e) => handleTemplateChange(e.target.value)} disabled={!editable || saving} aria-label="财务抬头与结汇模板">
+                    <select value={templateCode} onChange={(e) => handleTemplateChange(e.target.value)} disabled={!editable || saving || isReturned} aria-label="财务抬头与结汇模板" title={isReturned ? '财务打回的业务请在原模板下修改；如需更换模板请联系财务' : ''}>
                       {templates.map((t) => <option key={t.code} value={t.code}>{t.name}{t.is_reserved ? '（预留模板）' : ''}</option>)}
                     </select>
                     <ChevronDown size={16} />
@@ -698,10 +710,10 @@ export default function SalesApp({ user, lastEvent, onLogout, refreshMe, toast, 
               <div className="form-bottom-actions">
                 {editable && (
                   <>
-                    <button type="button" className="btn btn-outline" onClick={deleteBusiness} disabled={actionLoading === 'delete'}><Trash2 size={15} />删除草稿</button>
+                    {business.status === 'draft' && <button type="button" className="btn btn-outline" onClick={deleteBusiness} disabled={actionLoading === 'delete'}><Trash2 size={15} />删除草稿</button>}
                     <div className="flex-spacer" />
-                    <button type="button" className="btn btn-soft" onClick={() => saveDraft()} disabled={saving || !dirty}>{saving ? <Spinner size={15} /> : <Save size={15} />}{saving ? '保存中…' : '保存草稿'}</button>
-                    <button type="button" className="btn btn-primary" onClick={submitBusiness} disabled={actionLoading === 'submit' || saving}>{actionLoading === 'submit' ? <Spinner size={15} /> : <Send size={15} />}提交财务审核</button>
+                    <button type="button" className="btn btn-soft" onClick={() => saveDraft()} disabled={saving || !dirty}>{saving ? <Spinner size={15} /> : <Save size={15} />}{saving ? '保存中…' : (isReturned ? '保存修改' : '保存草稿')}</button>
+                    <button type="button" className="btn btn-primary" onClick={submitBusiness} disabled={actionLoading === 'submit' || saving}>{actionLoading === 'submit' ? <Spinner size={15} /> : (isReturned ? <Undo2 size={15} /> : <Send size={15} />)}{isReturned ? '重新提交财务审核' : '提交财务审核'}</button>
                   </>
                 )}
                 {business.status === 'pending_review' && (

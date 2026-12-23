@@ -114,7 +114,7 @@ export function latestExport(businessId) {
 }
 
 export function statusLabel(status) {
-  return { draft: '草稿', pending_review: '待财务审核', approved: '审核通过', voided: '已作废' }[status] || status;
+  return { draft: '草稿', pending_review: '待财务审核', returned: '财务已打回', approved: '审核通过', voided: '已作废' }[status] || status;
 }
 
 export function versionTotal(businessId) {
@@ -137,6 +137,9 @@ export function businessSummary(b, { withValidation = true } = {}) {
     doc_count: 6,
     owner_id: b.owner_id, owner_name: owner?.name || '', owner_phone: owner?.phone || '', owner_email: owner?.email || '',
     submitted_at: b.submitted_at, reviewed_at: b.reviewed_at, created_at: b.created_at, updated_at: b.updated_at,
+    return_reason: b.return_reason || '', returned_at: b.returned_at || '',
+    returned_by: b.returned_by || '', returned_by_name: b.returned_by ? (get('SELECT name FROM users WHERE id = ?', [b.returned_by])?.name || '') : '',
+    return_docs: parseJson(b.return_docs, []), return_count: b.return_count || 0,
     void_reason: b.void_reason || '', voided_at: b.voided_at || '', business_no_display: b.business_no,
     export_file_name: exp?.file_name || null, export_at: exp?.exported_at || null,
     versions: versionTotal(b.id),

@@ -265,7 +265,7 @@ export default function FinanceApp({ user, lastEvent, onLogout, refreshMe, toast
             <Field label="最小金额"><input inputMode="decimal" value={allFilters.minAmount} onChange={(e) => setAllFilters((f) => ({ ...f, minAmount: e.target.value.replace(/[^\d.]/g, '') }))} placeholder="0" /></Field>
             <Field label="最大金额"><input inputMode="decimal" value={allFilters.maxAmount} onChange={(e) => setAllFilters((f) => ({ ...f, maxAmount: e.target.value.replace(/[^\d.]/g, '') }))} placeholder="不限" /></Field>
             <Field label="财务抬头模板"><select value={allFilters.template} onChange={(e) => setAllFilters((f) => ({ ...f, template: e.target.value }))}><option value="">全部模板</option>{templates.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
-            <Field label="业务状态"><select value={allFilters.status} onChange={(e) => setAllFilters((f) => ({ ...f, status: e.target.value }))}><option value="all">全部状态</option><option value="pending_review">待财务审核</option><option value="approved">审核通过</option><option value="draft">草稿</option><option value="voided">已作废</option></select></Field>
+            <Field label="业务状态"><select value={allFilters.status} onChange={(e) => setAllFilters((f) => ({ ...f, status: e.target.value }))}><option value="all">全部状态</option><option value="pending_review">待财务审核</option><option value="returned">财务已打回</option><option value="approved">审核通过</option><option value="draft">草稿</option><option value="voided">已作废</option></select></Field>
             <Field label="提交开始日期"><input type="date" value={allFilters.from} onChange={(e) => setAllFilters((f) => ({ ...f, from: e.target.value }))} /></Field>
             <Field label="提交结束日期"><input type="date" value={allFilters.to} onChange={(e) => setAllFilters((f) => ({ ...f, to: e.target.value }))} /></Field>
             <div className="filter-actions"><button type="button" className="btn btn-ghost" onClick={() => setAllFilters({ owner: '', q: '', minAmount: '', maxAmount: '', template: '', status: 'all', from: '', to: '' })}>重置筛选</button></div>
@@ -275,6 +275,7 @@ export default function FinanceApp({ user, lastEvent, onLogout, refreshMe, toast
             <div className="stat-mini"><span>已审核通过</span><strong>{selectableApproved.length}</strong></div>
             <div className="stat-mini"><span>已勾选</span><strong>{selected.length}</strong></div>
             <div className="stat-mini"><span>待审核</span><strong>{filteredAll.filter((b) => b.status === 'pending_review').length}</strong></div>
+            <div className="stat-mini"><span>已打回</span><strong>{filteredAll.filter((b) => b.status === 'returned').length}</strong></div>
             <div className="stat-mini"><span>已作废</span><strong>{filteredAll.filter((b) => b.status === 'voided').length}</strong></div>
           </div>
           {error && <ErrorBanner error={error} onRetry={() => loadData()} />}

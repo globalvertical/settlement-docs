@@ -16,6 +16,7 @@ import {
 import { editableFieldsForDoc, labelFor, FIELD_LABELS } from '../context.js';
 import { validateBusiness } from '../validators.js';
 import { notify } from '../realtime.js';
+import { syncBusinessAfterEdit } from '../business-sync.js';
 import {
   asyncH, businessSummary, businessDetail, cleanFields, cleanItems, replaceItems, upsertPaymentFromFields,
   businessOwner, latestExport, httpError, sendErr, docFileBaseName,
@@ -135,11 +136,13 @@ router.get('/businesses/:id', asyncH(async (req, res) => {
 router.put('/businesses/:id', requireRole('sales'), asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (business.owner_id !== req.user.owner_id) throw httpError(403, 'RLS_DENIED', '无权修改该业务');
-  if (business.status !== 'draft') throw httpError(409, 'NOT_DRAFT', business.status === 'pending_review' ? '业务已提交待财务审核，请先撤回审核后再修改' : '仅草稿状态的业务可以修改');
+  if (!['draft', 'returned'].includes(business.status)) throw httpError(409, 'NOT_DRAFT', business.status === 'pending_review' ? '业务已提交待财务审核，请先撤回审核后再修改' : '仅草稿或财务已打回的业务可以修改');
+  const isReturnedEdit = business.status === 'returned';
   const oldFields = parseJson(business.fields, {});
   const templateCode = String(req.body?.finance_template || req.body?.fields?.finance_template || oldFields.finance_template || '').trim();
   const template = getTemplateByCode(templateCode);
   if (!template) throw httpError(422, 'TEMPLATE_INVALID', '请选择有效的财务抬头模板');
+  if (isReturnedEdit && business.finance_template_id !== template.id) throw httpError(409, 'TEMPLATE_LOCKED', '财务打回的业务请在原财务抬头模板下修改；如需更换抬头模板，请联系财务');
   const f = cleanFields(req.body?.fields || req.body || {}, template, req.user);
   const items = cleanItems(req.body?.items);
   if (!f.contract_no) throw httpError(422, 'CONTRACT_NO_REQUIRED', '请填写合同号');
@@ -160,23 +163,33 @@ router.put('/businesses/:id', requireRole('sales'), asyncH(async (req, res) => {
   }
   const now = nowIso();
   const oldTemplateId = business.finance_template_id;
-  tx(() => {
-    run(`UPDATE businesses SET finance_template_id = ?, fields = ?, updated_at = ? WHERE id = ?`, [template.id, JSON.stringify(f), now, business.id]);
-    replaceItems(business.id, items, now);
+  if (isReturnedEdit) {
+    // 财务打回后的修改：保留历史版本，按新资料为变化的单证生成新版本（不回退到 v1）
+    syncBusinessAfterEdit({
+      businessId: business.id, newFields: f, newItems: items, actor: req.user,
+      comment: '财务打回后业务员修改', changeType: 'sales_correction', resetApproved: false,
+    });
     upsertPaymentFromFields(business.id, business.owner_id, f, req.user);
-    // 已填写字段不再为空时，同步回写业务员默认电话/姓名
     run('UPDATE users SET updated_at = ? WHERE id = ?', [now, req.user.id]);
-  });
-  if (oldTemplateId !== template.id) {
-    run("UPDATE businesses SET doc_overrides = '{}', review_checklist = '{}' WHERE id = ?", [business.id]);
+  } else {
+    tx(() => {
+      run(`UPDATE businesses SET finance_template_id = ?, fields = ?, updated_at = ? WHERE id = ?`, [template.id, JSON.stringify(f), now, business.id]);
+      replaceItems(business.id, items, now);
+      upsertPaymentFromFields(business.id, business.owner_id, f, req.user);
+      // 已填写字段不再为空时，同步回写业务员默认电话/姓名
+      run('UPDATE users SET updated_at = ? WHERE id = ?', [now, req.user.id]);
+    });
+    if (oldTemplateId !== template.id) {
+      run("UPDATE businesses SET doc_overrides = '{}', review_checklist = '{}' WHERE id = ?", [business.id]);
+    }
+    refreshDraftDocuments(business.id, req.user);
   }
-  refreshDraftDocuments(business.id, req.user);
   const changed = {};
   for (const k of Object.keys(f)) {
     if (JSON.stringify(f[k]) !== JSON.stringify(oldFields[k])) changed[k] = { before: oldFields[k], after: f[k] };
   }
-  audit(req, { action: 'business_update', ownerId: req.user.owner_id, businessId: business.id, targetType: 'business', targetId: business.id, detail: { changed_fields: Object.keys(changed) }, before: changed });
-  res.json({ business: businessDetail(get('SELECT * FROM businesses WHERE id = ?', [business.id])), message: '草稿已保存，单证已实时刷新' });
+  audit(req, { action: 'business_update', ownerId: req.user.owner_id, businessId: business.id, targetType: 'business', targetId: business.id, detail: { changed_fields: Object.keys(changed), returned_correction: isReturnedEdit }, before: changed });
+  res.json({ business: businessDetail(get('SELECT * FROM businesses WHERE id = ?', [business.id])), message: isReturnedEdit ? '修改已保存，相关单证已生成新版本，请重新提交财务审核' : '草稿已保存，单证已实时刷新' });
 }));
 
 // 业务员删除自己的草稿（财务不可删除业务员原始记录，只能作废）
@@ -196,7 +209,8 @@ router.delete('/businesses/:id', requireRole('sales'), asyncH(async (req, res) =
 router.post('/businesses/:id/submit', requireRole('sales'), asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (business.owner_id !== req.user.owner_id) throw httpError(403, 'RLS_DENIED', '无权提交该业务');
-  if (business.status !== 'draft') throw httpError(409, 'NOT_DRAFT', '仅草稿业务可以提交');
+  if (!['draft', 'returned'].includes(business.status)) throw httpError(409, 'NOT_DRAFT', '仅草稿或财务已打回的业务可以提交');
+  const wasReturned = business.status === 'returned';
   const f = parseJson(business.fields, {});
   const template = getTemplateById(business.finance_template_id);
   const required = [
@@ -211,11 +225,26 @@ router.post('/businesses/:id/submit', requireRole('sales'), asyncH(async (req, r
     return sendErr(res, 422, 'INCOMPLETE', `提交前请补全：${missing.join('、')}`, { missing });
   }
   const now = nowIso();
-  finalizeSubmissionDocuments(business.id, req.user);
+  if (wasReturned) {
+    // 财务打回后重新提交：保留此前全部版本与财务修改，不重置为 v1
+    syncBusinessAfterEdit({
+      businessId: business.id, actor: req.user, comment: '财务打回后重新提交财务审核', changeType: 'sales_correction', resetApproved: false,
+    });
+  } else {
+    finalizeSubmissionDocuments(business.id, req.user);
+  }
   run("UPDATE businesses SET status = 'pending_review', submitted_at = ?, review_checklist = '{}', updated_at = ? WHERE id = ?", [now, now, business.id]);
-  audit(req, { action: 'business_submit', ownerId: req.user.owner_id, businessId: business.id, targetType: 'business', targetId: business.id, detail: { contract_no: f.contract_no, template: template.name, amount: f.business_amount, currency: f.currency }, before: { status: 'draft' }, after: { status: 'pending_review' } });
-  notify({ roles: ['finance'], businessId: business.id, type: 'business_submitted', title: '新提交的结汇业务待审核', message: `${req.user.name} 提交了 ${f.contract_no}（${f.buyer_name}），请进入财务审核台处理。`, eventType: 'business_submitted' });
-  res.json({ business: businessDetail(get('SELECT * FROM businesses WHERE id = ?', [business.id])), message: '已提交财务审核' });
+  audit(req, {
+    action: 'business_submit', ownerId: req.user.owner_id, businessId: business.id, targetType: 'business', targetId: business.id,
+    detail: { contract_no: f.contract_no, template: template.name, amount: f.business_amount, currency: f.currency, resubmitted_from_returned: wasReturned },
+    before: { status: wasReturned ? 'returned' : 'draft' }, after: { status: 'pending_review' },
+  });
+  notify({
+    roles: ['finance'], businessId: business.id, type: 'business_submitted', eventType: 'business_submitted',
+    title: wasReturned ? '打回业务已重新提交，待审核' : '新提交的结汇业务待审核',
+    message: `${req.user.name} ${wasReturned ? '重新' : ''}提交了 ${f.contract_no}（${f.buyer_name}），请进入财务审核台处理。`,
+  });
+  res.json({ business: businessDetail(get('SELECT * FROM businesses WHERE id = ?', [business.id])), message: wasReturned ? '已重新提交财务审核' : '已提交财务审核' });
 }));
 
 // 业务员撤回（仅待审核状态可撤回）
@@ -254,7 +283,7 @@ async function saveAttachment(req, business, file, kind, meta = {}) {
 router.post('/businesses/:id/attachments/ocr', upload.single('file'), asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (!req.file) throw httpError(422, 'FILE_REQUIRED', '请选择水单图片');
-  if (req.user.role === 'sales' && business.status !== 'draft') throw httpError(409, 'NOT_DRAFT', '请先撤回审核，再上传/更新水单');
+  if (req.user.role === 'sales' && !['draft', 'returned'].includes(business.status)) throw httpError(409, 'NOT_DRAFT', '请先撤回审核，或等待财务打回后再上传/更新水单');
   if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废');
   const f = parseJson(business.fields, {});
   const template = getTemplateById(business.finance_template_id);
@@ -280,7 +309,7 @@ router.post('/businesses/:id/attachments/ocr', upload.single('file'), asyncH(asy
 router.post('/businesses/:id/attachments', upload.single('file'), asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (!req.file) throw httpError(422, 'FILE_REQUIRED', '请选择文件');
-  if (req.user.role === 'sales' && business.status !== 'draft') throw httpError(409, 'NOT_DRAFT', '当前状态不可修改附件');
+  if (req.user.role === 'sales' && !['draft', 'returned'].includes(business.status)) throw httpError(409, 'NOT_DRAFT', '当前状态不可修改附件');
   if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废');
   const kind = ['payment_slip', 'other'].includes(req.body?.kind) ? req.body.kind : 'other';
   const att = await saveAttachment(req, business, req.file, kind, { source: 'manual_upload' });
@@ -308,7 +337,7 @@ router.delete('/attachments/:id', (req, res) => {
   if (!att) return sendErr(res, 404, 'NOT_FOUND', '附件不存在');
   let business;
   try { business = loadBusinessForUser(req, att.business_id, { write: true }); } catch (e) { return sendErr(res, e.status || 403, e.code || 'RLS_DENIED', e.message); }
-  if (req.user.role === 'sales' && business.status !== 'draft') return sendErr(res, 409, 'NOT_DRAFT', '仅草稿状态可删除附件');
+  if (req.user.role === 'sales' && !['draft', 'returned'].includes(business.status)) return sendErr(res, 409, 'NOT_DRAFT', '仅草稿或财务已打回的业务可删除附件');
   try { fs.rmSync(absPath(att.storage_path), { force: true }); } catch { /* ignore */ }
   run('DELETE FROM attachments WHERE id = ?', [att.id]);
   audit(req, { action: 'attachment_delete', ownerId: business.owner_id, businessId: business.id, targetType: 'attachment', targetId: att.id, detail: { file_name: att.file_name } });
@@ -339,7 +368,7 @@ router.get('/businesses/:id/documents/:docType/preview', asyncH(async (req, res)
       fields,
       template_file: file ? { id: file.id, format: file.format, layout_version: file.layout_version, is_inherited: Boolean(file.is_inherited), is_reserved: Boolean(file.is_reserved), source_file_name: file.source_file_name } : null,
       filled_at: rendered.meta.filled_at, cached: rendered.cached,
-      can_edit: canEdit && !financePending && business.status !== 'voided' && !(req.user.role === 'sales'),
+      can_edit: canEdit && !financePending && business.status !== 'voided' && business.status !== 'returned' && !(req.user.role === 'sales'),
       finance_password_pending: financePending,
       business_status: business.status,
     },

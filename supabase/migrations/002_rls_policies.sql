@@ -208,8 +208,8 @@ create policy businesses_insert on public.businesses for insert to authenticated
 
 drop policy if exists businesses_update on public.businesses;
 create policy businesses_update on public.businesses for update to authenticated
-  using (public.is_privileged() or (owner_id = public.app_owner_id() and status in ('draft','pending_review')))
-  with check (public.is_privileged() or (owner_id = public.app_owner_id() and status in ('draft','pending_review')));
+  using (public.is_privileged() or (owner_id = public.app_owner_id() and status in ('draft','pending_review','returned')))
+  with check (public.is_privileged() or (owner_id = public.app_owner_id() and status in ('draft','pending_review','returned')));
 
 drop policy if exists businesses_delete on public.businesses;
 create policy businesses_delete on public.businesses for delete to authenticated

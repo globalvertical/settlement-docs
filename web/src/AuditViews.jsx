@@ -13,7 +13,7 @@ export const ACTION_LABELS = {
   finance_password_reset: '管理员重置财务密码', finance_settings_update: '财务设置修改', finance_account_update: '财务账号维护',
   sales_password_reset: '管理员重置业务员密码', sales_disable: '禁用业务员', sales_enable: '启用业务员',
   business_create: '新建草稿业务', business_update: '保存草稿', business_delete: '删除草稿', business_submit: '提交财务审核',
-  business_withdraw: '撤回审核', business_void: '标记业务作废', finance_approve: '财务审核通过', finance_edit: '财务修改字段',
+  business_withdraw: '撤回审核', business_void: '标记业务作废', business_return: '财务打回业务', finance_manual_edit: '财务手动修改业务资料', finance_approve: '财务审核通过', finance_edit: '财务修改字段',
   retemplate: '切换财务抬头模板', template_switch: '切换财务抬头模板', final_account_select: '确认最终收款账号', review_check: '逐份核对勾选',
   finance_export_zip: '导出整套 ZIP', finance_export_batch: '批量导出 ZIP', finance_download_document: '下载单证 PDF', finance_download_zip: '下载整套 ZIP',
   finance_download_batch: '下载批量 ZIP', sales_download_document: '业务员下载单证', sales_download_zip: '业务员下载 ZIP', download_export: '下载导出文件',
@@ -24,11 +24,11 @@ export const ACTION_LABELS = {
 
 const ACTION_TONE = {
   login_failed: 'warn', account_locked: 'danger', login_locked: 'warn', unauthorized_access: 'danger', business_void: 'danger',
-  business_delete: 'warn', finance_approve: 'success', business_submit: 'info', finance_edit: 'amber', backup_import: 'amber', backup_export: 'amber',
+  business_return: 'amber', finance_manual_edit: 'amber', business_delete: 'warn', finance_approve: 'success', business_submit: 'info', finance_edit: 'amber', backup_import: 'amber', backup_export: 'amber',
   finance_password_change: 'success', finance_password_reset: 'amber', sales_password_reset: 'amber', template_switch: 'violet', retemplate: 'violet',
 };
 const ACTION_ICONS = {
-  login: LogIn, register: UserPlus, business_submit: Send, business_withdraw: Undo2, finance_approve: BadgeCheck, finance_edit: FilePenLine,
+  login: LogIn, register: UserPlus, business_submit: Send, business_withdraw: Undo2, business_return: Undo2, finance_manual_edit: FilePenLine, finance_approve: BadgeCheck, finance_edit: FilePenLine,
   finance_export_zip: Download, business_void: Ban, business_delete: Trash2, password_change: KeyRound, finance_password_change: KeyRound,
   unauthorized_access: ShieldAlert, backup_export: Database, backup_import: Database,
 };

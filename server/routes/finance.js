@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EXPORT_DIR, DOC_TYPES, DOC_LABELS, FINANCE_USERNAME } from '../config.js';
-import { get, all, run, parseJson, nowIso } from '../db.js';
+import { get, all, run, tx, parseJson, nowIso } from '../db.js';
 import {
   requireAuth, requireRole, requireFinanceReady, financePasswordPending, loadBusinessForUser, canAccessBusiness, audit,
   hashPassword, verifyPassword, ownerUserId, parseCookies,
@@ -15,8 +15,11 @@ import {
 import { validateBusiness } from '../validators.js';
 import { notify, publishToRoles } from '../realtime.js';
 import { buildFullZipForBusiness, buildBatchZip } from '../export-service.js';
+import { syncBusinessAfterEdit } from '../business-sync.js';
+import { labelFor } from '../context.js';
 import {
   asyncH, businessSummary, businessDetail, httpError, sendErr, latestExport, docFileBaseName, zipBaseName, statusLabel, businessOwner,
+  BASE_FIELD_DEFAULTS, cleanFields, upsertPaymentFromFields,
 } from './helpers.js';
 
 const router = express.Router();
@@ -31,6 +34,12 @@ function requireFinanceOrAdminReady(req, res, next) {
     if (req.user.role === 'finance' && financePasswordPending(req)) return sendErr(res, 403, 'PASSWORD_CHANGE_REQUIRED', '请先修改财务初始密码，修改后方可审核、修改与导出单证');
     next();
   });
+}
+
+function rejectReturned(business) {
+  if (business.status === 'returned') {
+    throw httpError(409, 'RETURNED', '该业务已打回业务员修改，需等业务员重新提交后再审核或修改');
+  }
 }
 
 function pushFinanceAndOwner(business, { title, message, type, eventType, ownerAlso = true }) {
@@ -50,6 +59,7 @@ router.post('/documents/:id/edit', requireAuth, requireRole('finance'), requireF
   const doc = get('SELECT * FROM documents WHERE id = ?', [req.params.id]);
   if (!doc) throw httpError(404, 'NOT_FOUND', '单证不存在');
   const bundle = getBusinessBundle(doc.business_id);
+  rejectReturned(bundle.business);
   const { file } = getActiveBinding(bundle.business.finance_template_id, doc.doc_type);
   const allowedKeys = new Set(parseJson(file?.placeholder_map, []));
   const rawChanges = req.body?.changes;
@@ -89,6 +99,7 @@ router.post('/documents/:id/edit', requireAuth, requireRole('finance'), requireF
 router.post('/finance/businesses/:id/apply-fixes', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废，不可修改');
+  rejectReturned(business);
   const changesByDoc = req.body?.changesByDoc;
   if (!changesByDoc || typeof changesByDoc !== 'object') throw httpError(422, 'NO_FIXES', '没有可应用的修正项');
   const allChanged = [];
@@ -131,6 +142,7 @@ router.post('/finance/businesses/:id/apply-fixes', requireAuth, requireRole('fin
 // ---------------------------------------------------------------------------
 router.post('/finance/businesses/:id/apply-template', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
+  rejectReturned(business);
   const templateCode = String(req.body?.templateCode || '').trim();
   const tpl = getTemplateByCode(templateCode);
   if (!tpl) throw httpError(422, 'TEMPLATE_INVALID', '所选财务抬头模板不存在');
@@ -146,6 +158,7 @@ router.post('/finance/businesses/:id/apply-template', requireAuth, requireRole('
 
 router.post('/finance/businesses/:id/final-account', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
+  rejectReturned(business);
   const account = String(req.body?.account ?? '').trim();
   const result = await applyFinalAccount({ businessId: business.id, account, actor: req.user, comment: String(req.body?.comment || '') });
   const f = parseJson(business.fields, {});
@@ -158,11 +171,113 @@ router.post('/finance/businesses/:id/final-account', requireAuth, requireRole('f
 }));
 
 // ---------------------------------------------------------------------------
+// 财务手动修改业务资料（全局字段，同步生成六份单证的新版本）
+// ---------------------------------------------------------------------------
+router.patch('/finance/businesses/:id/fields', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
+  const business = loadBusinessForUser(req, req.params.id, { write: true });
+  if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废，不可修改');
+  if (business.status === 'returned') throw httpError(409, 'RETURNED', '该业务已打回业务员修改，需等业务员重新提交后再修改');
+  if (!['pending_review', 'approved'].includes(business.status)) throw httpError(409, 'NOT_SUBMITTED', '财务仅可修改已提交审核的业务资料');
+  const incoming = req.body?.fields;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) throw httpError(422, 'NO_FIELDS', '请提交要修改的业务字段');
+  const allowed = Object.keys(BASE_FIELD_DEFAULTS).filter((k) => !['finance_template', 'final_receipt_account'].includes(k));
+  const oldFields = parseJson(business.fields, {});
+  const merged = { ...oldFields };
+  for (const [k, v] of Object.entries(incoming)) {
+    if (!allowed.includes(k)) throw httpError(422, 'FIELD_NOT_EDITABLE', `字段 ${k} 不支持在业务资料中手动修改；账户名等模板字段请在单证字段校对中修改`);
+    if (v !== null && typeof v === 'object') throw httpError(422, 'BAD_VALUE', `字段 ${k} 的值格式不正确`);
+    merged[k] = v === null || v === undefined ? '' : String(v);
+  }
+  const template = getTemplateById(business.finance_template_id);
+  const owner = businessOwner(business);
+  const f = cleanFields(merged, template, owner);
+  const changedKeys = allowed.filter((k) => String(f[k] ?? '') !== String(oldFields[k] ?? ''));
+  if (!changedKeys.length) return res.json({ ok: true, noChange: true, message: '业务资料未发生变化', validation: validateBusiness(business.id), business: businessSummary(get('SELECT * FROM businesses WHERE id = ?', [business.id])) });
+  const comment = String(req.body?.comment || '').trim().slice(0, 300) || '财务手动修改业务资料';
+  const beforeStatus = business.status;
+  const result = syncBusinessAfterEdit({
+    businessId: business.id, newFields: f, actor: req.user, comment, changeType: 'finance_manual_edit',
+    clearOverrideKeys: changedKeys, resetApproved: true,
+  });
+  upsertPaymentFromFields(business.id, business.owner_id, f, req.user);
+  const fresh = get('SELECT * FROM businesses WHERE id = ?', [business.id]);
+  const labels = changedKeys.map((k) => labelFor(k));
+  audit(req, {
+    action: 'finance_manual_edit', ownerId: business.owner_id, businessId: business.id, targetType: 'business', targetId: business.id,
+    detail: {
+      contract_no: f.contract_no, fields: changedKeys, field_labels: labels, comment,
+      doc_versions: result.changedDocs.map((d) => ({ doc_type: d.doc_type, document_id: d.document_id, version: d.version })),
+      status_before: beforeStatus, status_after: fresh.status, cleared_doc_overrides: changedKeys,
+    },
+    before: Object.fromEntries(changedKeys.map((k) => [k, oldFields[k] ?? ''])),
+    after: Object.fromEntries(changedKeys.map((k) => [k, f[k] ?? ''])),
+  });
+  const ownerUid = ownerUserId(business.owner_id);
+  if (ownerUid) {
+    notify({
+      userIds: [ownerUid], businessId: business.id, type: 'finance_edited', eventType: 'finance_edited',
+      title: '财务手动修改了您的业务资料',
+      message: `财务修改了 ${f.contract_no} 的业务资料（${labels.slice(0, 4).join('、')}${labels.length > 4 ? ' 等' : ''}），六份单证已生成新版本，请查看版本差异。`,
+    });
+  }
+  publishToRoles(['finance'], { type: 'finance_edited', title: '业务资料已手动修改', message: `${f.contract_no} · ${labels.slice(0, 3).join('、')}${labels.length > 3 ? ' 等' : ''} → ${result.changedDocs.length} 份新版本`, businessId: business.id, at: nowIso() });
+  res.json({
+    ok: true, changedFields: changedKeys.map((k) => ({ token: k, label: labelFor(k), before: oldFields[k] ?? '', after: f[k] ?? '' })),
+    changedDocs: result.changedDocs, validation: validateBusiness(business.id),
+    business: businessSummary(fresh),
+    message: `业务资料已保存${result.changedDocs.length ? `，已生成 ${result.changedDocs.length} 份单证新版本` : '（无单证字段变化）'}`,
+  });
+}));
+
+// ---------------------------------------------------------------------------
+// 财务打回业务（退回业务员修改；填写原因并可勾选涉及单证供业务员参考）
+// ---------------------------------------------------------------------------
+router.post('/finance/businesses/:id/return', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
+  const business = loadBusinessForUser(req, req.params.id, { write: true });
+  if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废，不可打回');
+  if (business.status === 'returned') throw httpError(409, 'ALREADY_RETURNED', '该业务已经打回，等待业务员修改后重新提交');
+  if (!['pending_review', 'approved'].includes(business.status)) throw httpError(409, 'NOT_PENDING', '仅待财务审核或已审核通过的业务可以打回业务员修改');
+  const previousStatus = business.status;
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length < 2) throw httpError(422, 'REASON_REQUIRED', '请填写打回原因（至少 2 个字符），方便业务员针对修改');
+  if (reason.length > 500) throw httpError(422, 'REASON_TOO_LONG', '打回原因不能超过 500 个字符');
+  const rawDocTypes = Array.isArray(req.body?.docTypes) ? req.body.docTypes : [];
+  const docTypes = [...new Set(rawDocTypes.map((d) => resolveDocType(String(d))).filter((d) => DOC_TYPES.includes(d)))];
+  const f = parseJson(business.fields, {});
+  const now = nowIso();
+  const returnCount = Number(business.return_count || 0) + 1;
+  run(`UPDATE businesses SET status = 'returned', return_reason = ?, return_docs = ?, returned_at = ?, returned_by = ?, return_count = ?,
+       review_checklist = '{}', reviewed_at = NULL, reviewer_id = NULL, updated_at = ? WHERE id = ?`, [
+    reason, JSON.stringify(docTypes), now, req.user.id, returnCount, now, business.id,
+  ]);
+  audit(req, {
+    action: 'business_return', ownerId: business.owner_id, businessId: business.id, targetType: 'business', targetId: business.id,
+    detail: {
+      contract_no: f.contract_no, reason, doc_types: docTypes, doc_labels: docTypes.map((d) => DOC_LABELS[d]),
+      previous_status: previousStatus, return_count: returnCount, awaiting_sales_correction: true,
+    },
+    before: { status: previousStatus },
+    after: { status: 'returned', return_reason: reason, return_docs: docTypes, return_count: returnCount },
+  });
+  const ownerUid = ownerUserId(business.owner_id);
+  if (ownerUid) {
+    notify({
+      userIds: [ownerUid], businessId: business.id, type: 'business_returned', eventType: 'business_returned',
+      title: '财务打回了您的结汇业务',
+      message: `${f.contract_no} 已被财务打回，请查看打回原因并修改后重新提交。原因：${reason}`,
+    });
+  }
+  publishToRoles(['finance'], { type: 'business_returned', title: '业务已打回业务员修改', message: `${req.user.name} 打回了 ${f.contract_no}`, businessId: business.id, at: now });
+  res.json({ ok: true, business: businessDetail(get('SELECT * FROM businesses WHERE id = ?', [business.id])), message: '已打回业务员修改，业务员端会实时收到通知' });
+}));
+
+// ---------------------------------------------------------------------------
 // 审核核对勾选（每份单证）
 // ---------------------------------------------------------------------------
 router.patch('/finance/businesses/:id/checklist', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废');
+  rejectReturned(business);
   const docType = resolveDocType(String(req.body?.docType || ''));
   if (!DOC_TYPES.includes(docType)) throw httpError(422, 'BAD_DOC_TYPE', '未知单证类型');
   const checked = Boolean(req.body?.checked);
@@ -179,6 +294,7 @@ router.patch('/finance/businesses/:id/checklist', requireAuth, requireRole('fina
 router.post('/finance/businesses/:id/approve-export', requireAuth, requireRole('finance'), requireFinanceReady, asyncH(async (req, res) => {
   const business = loadBusinessForUser(req, req.params.id, { write: true });
   if (business.status === 'voided') throw httpError(409, 'VOIDED', '业务已作废，不可审核');
+  rejectReturned(business);
   if (business.status === 'draft') throw httpError(409, 'NOT_SUBMITTED', '业务员尚未提交，不能审核');
   if (business.status === 'approved') throw httpError(409, 'ALREADY_APPROVED', '业务已审核通过，可直接重新导出');
   const checks = req.body?.checks || {};

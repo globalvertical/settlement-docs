@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS businesses (
   id TEXT PRIMARY KEY,
   business_no TEXT NOT NULL UNIQUE,
   owner_id TEXT NOT NULL REFERENCES users(owner_id),
-  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','pending_review','approved','voided')),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','pending_review','returned','approved','voided')),
   finance_template_id TEXT NOT NULL REFERENCES templates(id),
   fields TEXT NOT NULL DEFAULT '{}',
   doc_overrides TEXT NOT NULL DEFAULT '{}',
@@ -197,6 +197,11 @@ CREATE TABLE IF NOT EXISTS businesses (
   reviewed_at TEXT,
   reviewer_id TEXT,
   review_checklist TEXT NOT NULL DEFAULT '{}',
+  return_reason TEXT,
+  returned_at TEXT,
+  returned_by TEXT,
+  return_docs TEXT NOT NULL DEFAULT '[]',
+  return_count INTEGER NOT NULL DEFAULT 0,
   void_reason TEXT,
   voided_at TEXT,
   voided_by TEXT,
@@ -360,12 +365,76 @@ export function migrate() {
   const cols = [
     ['businesses', 'review_checklist', "TEXT NOT NULL DEFAULT '{}'"],
     ['businesses', 'deleted_at', 'TEXT'],
+    ['businesses', 'return_reason', 'TEXT'],
+    ['businesses', 'returned_at', 'TEXT'],
+    ['businesses', 'returned_by', 'TEXT'],
+    ['businesses', 'return_docs', "TEXT NOT NULL DEFAULT '[]'"],
+    ['businesses', 'return_count', 'INTEGER NOT NULL DEFAULT 0'],
     ['documents', 'rendered_template_file_id', 'TEXT'],
   ];
   for (const [table, col, def] of cols) {
     if (tableExists(table) && !columnExists(table, col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
     }
+  }
+  // 旧库的 businesses.status CHECK 约束不含 returned；SQLite 不支持修改 CHECK，
+  // 因此对旧表做一次保持数据/外键关联的重建。新库直接带 returned，无需重建。
+  if (tableExists('businesses')) {
+    const row = get("SELECT sql FROM sqlite_master WHERE type='table' AND name='businesses'");
+    if (row?.sql && !row.sql.includes("'returned'")) rebuildBusinessesForReturned();
+  }
+}
+
+function rebuildBusinessesForReturned() {
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    db.exec(`
+      CREATE TABLE businesses_new (
+        id TEXT PRIMARY KEY,
+        business_no TEXT NOT NULL UNIQUE,
+        owner_id TEXT NOT NULL REFERENCES users(owner_id),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','pending_review','returned','approved','voided')),
+        finance_template_id TEXT NOT NULL REFERENCES templates(id),
+        fields TEXT NOT NULL DEFAULT '{}',
+        doc_overrides TEXT NOT NULL DEFAULT '{}',
+        submitted_at TEXT,
+        reviewed_at TEXT,
+        reviewer_id TEXT,
+        review_checklist TEXT NOT NULL DEFAULT '{}',
+        return_reason TEXT,
+        returned_at TEXT,
+        returned_by TEXT,
+        return_docs TEXT NOT NULL DEFAULT '[]',
+        return_count INTEGER NOT NULL DEFAULT 0,
+        void_reason TEXT,
+        voided_at TEXT,
+        voided_by TEXT,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    const oldCols = all('PRAGMA table_info(businesses)').map((c) => c.name);
+    const newCols = [
+      'id', 'business_no', 'owner_id', 'status', 'finance_template_id', 'fields', 'doc_overrides', 'submitted_at',
+      'reviewed_at', 'reviewer_id', 'review_checklist', 'return_reason', 'returned_at', 'returned_by', 'return_docs',
+      'return_count', 'void_reason', 'voided_at', 'voided_by', 'deleted_at', 'created_at', 'updated_at',
+    ].filter((c) => oldCols.includes(c));
+    const list = newCols.map((c) => `"${c}"`).join(', ');
+    db.exec(`INSERT INTO businesses_new (${list}) SELECT ${list} FROM businesses`);
+    db.exec('DROP TABLE businesses');
+    db.exec('ALTER TABLE businesses_new RENAME TO businesses');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_biz_owner ON businesses(owner_id, status)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_biz_status ON businesses(status, submitted_at)');
+    db.exec('COMMIT');
+    const fkErrors = all('PRAGMA foreign_key_check');
+    if (fkErrors.length) console.warn('[migrate] businesses rebuild foreign_key_check:', fkErrors.length);
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw e;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
   }
 }
 migrate();

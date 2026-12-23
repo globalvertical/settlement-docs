@@ -10,6 +10,7 @@ let toastSeq = 0;
 const EVENT_TOAST = {
   business_submitted: { type: 'info' }, business_approved: { type: 'success' }, finance_edited: { type: 'info' },
   business_voided: { type: 'error' }, business_withdrawn: { type: 'info' }, business_created: { type: 'info' },
+  business_returned: { type: 'error' },
 };
 
 export default function App() {

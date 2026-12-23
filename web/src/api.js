@@ -117,7 +117,7 @@ export function normMoney(v) {
   return Number.isFinite(n) ? n : NaN;
 }
 export const ROLE_LABEL = { sales: '业务员', finance: '财务', admin: '管理员' };
-export const STATUS_LABEL = { draft: '草稿', pending_review: '待财务审核', approved: '审核通过', voided: '已作废' };
+export const STATUS_LABEL = { draft: '草稿', pending_review: '待财务审核', returned: '财务已打回', approved: '审核通过', voided: '已作废' };
 export const DOC_META = {
   invoice: { label: '形式发票 PI', short: 'PI', icon: 'FileText' },
   contract: { label: '销售合同', short: '合同', icon: 'FileSignature' },
