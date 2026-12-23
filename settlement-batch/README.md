@@ -159,6 +159,7 @@ python tools/verify_outputs.py
 # 页面端到端（需本机已安装 Edge；默认连接 http://127.0.0.1:5180/）
 node tools/ui-test.mjs
 node tools/ui-batch-test.mjs
+node tools/ui-invalid-test.mjs   # 缺必填项时：禁用保存 / 禁用整人导出 / 提示原因
 ```
 
 Windows 上，构建过程中如遇 esbuild 临时目录权限错误，可把 `TEMP`/`TMP` 指向项目内新建的 `.tmp/` 后重试（本次已验证）。

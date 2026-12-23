@@ -1,0 +1,11 @@
+﻿import { chromium } from 'playwright-core';
+const b=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
+const p=await b.newPage({viewport:{width:1400,height:960},locale:'zh-CN'});
+await p.goto('https://globalvertical.github.io/settlement-docs/',{waitUntil:'networkidle'});
+await p.screenshot({path:'qa-ui/13-gh-landing.png',fullPage:true});
+console.log(await p.title());
+await p.getByRole('link',{name:/打开财务批量工作台/}).click();
+await p.waitForLoadState('networkidle');
+console.log('clicked URL',p.url());
+console.log('has upload button', await p.getByText('选择 Excel 文件').count());
+await b.close();

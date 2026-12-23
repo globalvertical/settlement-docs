@@ -117,4 +117,15 @@ for t in CFG["templates"]:
     expected.append(BASE[code])
     expected.extend(extra.get(code, []))
 (out.with_suffix(".json")).write_text(json.dumps(expected, ensure_ascii=False, indent=2), encoding="utf-8")
+
+# A deliberately broken workbook for the blocking-validation UI test:
+# second order of 李思 loses its customer phone and gets a mismatched country code.
+bad = load_workbook(out)
+ws = bad[SHEETS["zaoyi_company"]]
+headers = {ws.cell(HEADER_ROW, c).value: c for c in range(1, ws.max_column + 1)}
+ws.cell(DATA_START + 1, headers["客户电话*"]).value = None
+ws.cell(DATA_START + 1, headers["目的地代码*"]).value = "SYD"
+bad_out = out.with_name("batch-9-invalid.xlsx")
+bad.save(bad_out)
 print(out, out.stat().st_size, "orders", len(expected))
+print(bad_out, bad_out.stat().st_size, "invalid sample")
