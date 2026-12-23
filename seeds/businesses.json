@@ -1,0 +1,493 @@
+{
+  "meta": {
+    "generated_for": "结汇单证自动生成与财务审核系统",
+    "note": "演示种子业务。密码不在此文件中，由 seed.js 从环境变量哈希后写入。",
+    "templates": [
+      {
+        "code": "zaoyi_company",
+        "name": "造谊收款-公司模板",
+        "color": "#B45309",
+        "glyph": "造·公",
+        "wording": "company",
+        "collection_entity": "zaoyi",
+        "seller_name_en": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+        "seller_name_cn": "长沙造谊进出口贸易有限公司",
+        "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
+        "contract_account": "431302888143000011292",
+        "invoice_account": "431302888143000011292",
+        "bank_name": "BANK OF COMMUNICATIONS HUNAN BRANCH",
+        "bank_address": "No.447, WUYI AVENUE ROAD, FURONG DISTRICT, CHANGSHA HUNAN, CHINA",
+        "swift_code": "COMMCNSHCSA",
+        "cnaps": "301551000018",
+        "postcode": "410005",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "is_reserved": 0,
+        "reserved_note": ""
+      },
+      {
+        "code": "zaoyi_personal",
+        "name": "造谊收款-个人模板",
+        "color": "#BE185D",
+        "glyph": "造·个",
+        "wording": "personal",
+        "collection_entity": "zaoyi",
+        "seller_name_en": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+        "seller_name_cn": "长沙造谊进出口贸易有限公司",
+        "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
+        "contract_account": "431302888143000011292",
+        "invoice_account": "431302888143000011292",
+        "bank_name": "BANK OF COMMUNICATIONS HUNAN BRANCH",
+        "bank_address": "No.447, WUYI AVENUE ROAD, FURONG DISTRICT, CHANGSHA HUNAN, CHINA",
+        "swift_code": "COMMCNSHCSA",
+        "cnaps": "301551000018",
+        "postcode": "410005",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "is_reserved": 1,
+        "reserved_note": "预留模板：继承造谊公司版式，自动切换个人措辞与落款；后续上传新样例后可替换模板文件。"
+      },
+      {
+        "code": "global_personal",
+        "name": "环球收款-个人模板",
+        "color": "#7C3AED",
+        "glyph": "环·个",
+        "wording": "personal",
+        "collection_entity": "global",
+        "seller_name_en": "Changsha Global Walker Supply Chain Management Co., Ltd",
+        "seller_name_cn": "长沙市环球沃客供应链管理有限公司",
+        "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
+        "contract_account": "431302888013002600913",
+        "invoice_account": "431899991010004221226",
+        "bank_name": "BANK OF COMMUNICATIONS HUNAN BRANCH",
+        "bank_address": "No.447, WUYI AVENUE ROAD, FURONG DISTRICT, CHANGSHA HUNAN,CHINA",
+        "swift_code": "COMMCNSHCSA",
+        "cnaps": "301551000018",
+        "postcode": "410005",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "is_reserved": 0,
+        "reserved_note": ""
+      },
+      {
+        "code": "global_company",
+        "name": "环球收款-公司模板",
+        "color": "#0F766E",
+        "glyph": "环·公",
+        "wording": "company",
+        "collection_entity": "global",
+        "seller_name_en": "Changsha Global Walker Supply Chain Management Co., Ltd",
+        "seller_name_cn": "长沙市环球沃客供应链管理有限公司",
+        "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
+        "contract_account": "431302888013002600913",
+        "invoice_account": "431899991010004221226",
+        "bank_name": "BANK OF COMMUNICATIONS HUNAN BRANCH",
+        "bank_address": "No.447, WUYI AVENUE ROAD, FURONG DISTRICT, CHANGSHA HUNAN,CHINA",
+        "swift_code": "COMMCNSHCSA",
+        "cnaps": "301551000018",
+        "postcode": "410005",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "is_reserved": 0,
+        "reserved_note": ""
+      }
+    ]
+  },
+  "users": [
+    {
+      "key": "leila",
+      "name": "Leila Lee",
+      "phone": "+86 173 6573 1302",
+      "email": "leila@example.com",
+      "display_order": 1
+    },
+    {
+      "key": "leann",
+      "name": "Leann Pan",
+      "phone": "+86 15573790986",
+      "email": "leann@example.com",
+      "display_order": 2
+    },
+    {
+      "key": "luna",
+      "name": "Luna Yuan",
+      "phone": "+86 15581248595",
+      "email": "luna@example.com",
+      "display_order": 3
+    },
+    {
+      "key": "jean",
+      "name": "李琴",
+      "phone": "+86 18373142300",
+      "email": "jean@example.com",
+      "display_order": 4
+    }
+  ],
+  "businesses": [
+    {
+      "key": "leila_2054",
+      "owner_key": "leila",
+      "status": "pending_review",
+      "submitted_at": "2026-12-21T10:20:00+08:00",
+      "fields": {
+        "finance_template": "zaoyi_company",
+        "contract_no": "WKLEILA261211",
+        "bl_no": "WKLEILA261211",
+        "invoice_no": "WKLEILA261211",
+        "contract_date": "2026-11-08",
+        "invoice_date": "2026-11-08",
+        "bill_issue_date": "2026-11-30",
+        "shipment_date": "2026-11-30",
+        "issue_date": "2026-12-21",
+        "payment_date": "2026-12-14",
+        "pol": "YANTIAN,CHINA",
+        "pod": "NEW YORK,USA",
+        "vessel_voyage": "HYUNDAI SHANGHAI 0157S",
+        "marks": "N/M",
+        "goods_description": "Burger box",
+        "package_qty": "62 CTNS",
+        "gross_weight": "2244 KGS",
+        "net_weight": "",
+        "volume": "22 CBM",
+        "currency": "USD",
+        "freight_amount": 2054,
+        "business_amount": 2054,
+        "received_amount": 2054,
+        "buyer_name": "RE PRESCOTT CO INC",
+        "buyer_address": "10 Railroad Avenue Exeter, NH USA 03833",
+        "buyer_phone": "+1 (603)944-8297",
+        "buyer_contact": "Rowen",
+        "responsible_person": "Rowen",
+        "buyer_is_person": 0,
+        "payer_name": "RE PRESCOTT CO INC",
+        "country_cn": "美国",
+        "country_en": "American",
+        "destination_label": "USA",
+        "sales_name": "Leila Lee",
+        "sales_name_en": "Leila Lee",
+        "sales_phone": "+86 173 6573 1302",
+        "sales_id_no": "430624200206288602",
+        "confirmation_counterparty": "NOVELTY HOMES",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "final_receipt_account": "431302888143000011292",
+        "confirm_check_yes": 1,
+        "confirmation_note": ""
+      },
+      "items": [
+        {
+          "line_no": 1,
+          "marks": "N/M",
+          "description": "Burger box",
+          "package_qty": "62 CTNS",
+          "gross_weight": "2244 KGS",
+          "net_weight": "",
+          "volume": "22 CBM",
+          "quantity": 62,
+          "unit": "CTNS"
+        }
+      ],
+      "doc_overrides": {
+        "invoice": {
+          "invoice_account_name": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+          "invoice_bank_name": "BANKOFCOMMUNICATIONS",
+          "invoice_bank_address": "No.203,sanyavenue,kaifudistrict,changshacity,hunan province,China"
+        }
+      },
+      "payments": [
+        {
+          "amount": 2054,
+          "currency": "USD",
+          "payment_date": "2026-12-14",
+          "payer_name": "RE PRESCOTT CO INC",
+          "method": "T/T",
+          "reference": "TT-20261214-2054",
+          "note": "货款/出口海运费到账"
+        }
+      ],
+      "slip": {
+        "amount": "USD 2,054.00",
+        "date": "2026-12-14",
+        "payer": "RE PRESCOTT CO INC",
+        "filename": "payment_slip_WKLEILA261211.png"
+      }
+    },
+    {
+      "key": "leann_2964",
+      "owner_key": "leann",
+      "status": "pending_review",
+      "submitted_at": "2026-12-22T09:35:00+08:00",
+      "fields": {
+        "finance_template": "zaoyi_company",
+        "contract_no": "WKLEANN261109",
+        "bl_no": "WKLEANN261109",
+        "invoice_no": "WKLEANN261109",
+        "contract_date": "2026-10-01",
+        "invoice_date": "2026-10-01",
+        "bill_issue_date": "2026-12-01",
+        "shipment_date": "2026-12-01",
+        "issue_date": "2026-12-21",
+        "payment_date": "2026-12-17",
+        "pol": "SHEKOU,SHENZHEN",
+        "pod": "SYDNEY,AUSTRALIA",
+        "vessel_voyage": "TS MUNDRA 2605S",
+        "marks": "N/M",
+        "goods_description": "artificial plants",
+        "package_qty": "520 CTNS",
+        "gross_weight": "1080 KGS",
+        "net_weight": "",
+        "volume": "10 CBM",
+        "currency": "USD",
+        "freight_amount": 2964,
+        "business_amount": 2964,
+        "received_amount": 2964,
+        "buyer_name": "SILK SERENADE PTY LTD",
+        "buyer_address": "Lot 6/Unit G39, 4-6 Gymea Circuit, Rouse Hill NSW 2155",
+        "buyer_phone": "0404950765",
+        "buyer_contact": "Aman Mehndiratta",
+        "responsible_person": "Aman Mehndiratta",
+        "buyer_is_person": 0,
+        "payer_name": "SILK SERENADE PTY LTD",
+        "country_cn": "澳大利亚",
+        "country_en": "Australia",
+        "destination_label": "AUS",
+        "sales_name": "Leann Pan",
+        "sales_name_en": "Leann Pan",
+        "sales_phone": "+86 15573790986",
+        "sales_id_no": "430222200011030920",
+        "confirmation_counterparty": "",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "final_receipt_account": "431302888143000011292",
+        "confirm_check_yes": 1,
+        "confirmation_note": ""
+      },
+      "items": [
+        {
+          "line_no": 1,
+          "marks": "N/M",
+          "description": "artificial plants",
+          "package_qty": "520 CTNS",
+          "gross_weight": "1080 KGS",
+          "net_weight": "",
+          "volume": "10 CBM",
+          "quantity": 520,
+          "unit": "CTNS"
+        }
+      ],
+      "doc_overrides": {
+        "invoice": {
+          "invoice_account_name": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+          "invoice_bank_name": "BANKOFCOMMUNICATIONS",
+          "invoice_bank_address": "No.203,sanyavenue,kaifudistrict,changshacity,hunan province,China"
+        }
+      },
+      "payments": [
+        {
+          "amount": 2964,
+          "currency": "USD",
+          "payment_date": "2026-12-17",
+          "payer_name": "SILK SERENADE PTY LTD",
+          "method": "T/T",
+          "reference": "TT-20261217-2964",
+          "note": "出口海运费到账"
+        }
+      ],
+      "slip": {
+        "amount": "USD 2,964.00",
+        "date": "2026-12-17",
+        "payer": "SILK SERENADE PTY LTD",
+        "filename": "payment_slip_WKLEANN261109.png"
+      }
+    },
+    {
+      "key": "luna_1976",
+      "owner_key": "luna",
+      "status": "pending_review",
+      "submitted_at": "2026-12-22T14:10:00+08:00",
+      "fields": {
+        "finance_template": "global_personal",
+        "contract_no": "WKLUNA20261208Z-4",
+        "bl_no": "WKLUNA20261208Z-4",
+        "invoice_no": "WKLUNA20261208Z-4",
+        "contract_date": "2026-10-27",
+        "invoice_date": "2026-10-27",
+        "bill_issue_date": "2026-11-28",
+        "shipment_date": "2026-11-28",
+        "issue_date": "2026-12-21",
+        "payment_date": "2026-12-08",
+        "pol": "SHEKOU,CHINA",
+        "pod": "SYDNEY,AUSTRALIA",
+        "vessel_voyage": "YM ENLIGHTENMENT 0097S",
+        "marks": "N/M",
+        "goods_description": "rushes, paper bags, and LED lights",
+        "package_qty": "8 CTNS",
+        "gross_weight": "91.15 KGS",
+        "net_weight": "",
+        "volume": "0.98 CBM",
+        "currency": "USD",
+        "freight_amount": 197.6,
+        "business_amount": 197.6,
+        "received_amount": 197.6,
+        "buyer_name": "ASSIA HAOUCHAR",
+        "buyer_address": "6-6 Eileen street Hadfield 3046 Melbourne Victoria",
+        "buyer_phone": "+61 410 344 104",
+        "buyer_contact": "ASSIA HAOUCHAR",
+        "responsible_person": "ASSIA HAOUCHAR",
+        "buyer_is_person": 1,
+        "payer_name": "ASSIA HAOUCHAR",
+        "country_cn": "澳大利亚",
+        "country_en": "Australia",
+        "destination_label": "AUS",
+        "sales_name": "Luna Yuan",
+        "sales_name_en": "Luna Yuan",
+        "sales_phone": "+86 15581248595",
+        "sales_id_no": "",
+        "confirmation_counterparty": "",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "final_receipt_account": "431899991010004221226",
+        "confirm_check_yes": 1,
+        "confirmation_note": ""
+      },
+      "items": [
+        {
+          "line_no": 1,
+          "marks": "N/M",
+          "description": "rushes, paper bags, and LED lights",
+          "package_qty": "8 CTNS",
+          "gross_weight": "91.15 KGS",
+          "net_weight": "",
+          "volume": "0.98 CBM",
+          "quantity": 8,
+          "unit": "CTNS"
+        }
+      ],
+      "doc_overrides": {
+        "invoice": {
+          "invoice_account_name": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+          "invoice_bank_name": "BANKOFCOMMUNICATIONS",
+          "invoice_bank_address": "No.203,sanyavenue,kaifudistrict,changshacity,hunan province,China"
+        }
+      },
+      "payments": [
+        {
+          "amount": 197.6,
+          "currency": "USD",
+          "payment_date": "2026-12-08",
+          "payer_name": "ASSIA HAOUCHAR",
+          "method": "T/T",
+          "reference": "TT-20261208-197.6",
+          "note": "个人付款，出口海运费"
+        }
+      ],
+      "slip": {
+        "amount": "USD 197.60",
+        "date": "2026-12-08",
+        "payer": "ASSIA HAOUCHAR",
+        "filename": "payment_slip_WKLUNA20261208Z-4.png"
+      }
+    },
+    {
+      "key": "jean_2892",
+      "owner_key": "jean",
+      "status": "pending_review",
+      "submitted_at": "2026-12-22T17:45:00+08:00",
+      "fields": {
+        "finance_template": "global_company",
+        "contract_no": "WKJEAN261204101",
+        "bl_no": "WKJEAN261204101",
+        "invoice_no": "WKJEAN261204101",
+        "contract_date": "2026-11-27",
+        "invoice_date": "2026-11-27",
+        "bill_issue_date": "2026-11-30",
+        "shipment_date": "2026-11-30",
+        "issue_date": "2026-12-17",
+        "payment_date": "2026-12-11",
+        "pol": "YANTIAN,CHINA",
+        "pod": "Fremantle,AUSTRALIA",
+        "vessel_voyage": "COSCO SHIPPING NEBULA 034W",
+        "marks": "N/M",
+        "goods_description": "40 Side Door Container",
+        "package_qty": "1PKG",
+        "gross_weight": "4470KGS",
+        "net_weight": "",
+        "volume": "28CBM",
+        "currency": "USD",
+        "freight_amount": 2892,
+        "business_amount": 2892,
+        "received_amount": 2892,
+        "buyer_name": "MAKK TRUCK REPAIR PTY LTD",
+        "buyer_address": "171 BARRY AVE,ROSSMORE NSW 2557",
+        "buyer_phone": "+61 405 771 111",
+        "buyer_contact": "Ousama",
+        "responsible_person": "Ousama",
+        "buyer_is_person": 0,
+        "payer_name": "MAKK TRUCK REPAIR PTY LTD",
+        "country_cn": "澳大利亚",
+        "country_en": "Australia",
+        "destination_label": "AUS",
+        "sales_name": "李琴",
+        "sales_name_en": "Jean Lee",
+        "sales_phone": "+86 18373142300",
+        "sales_id_no": "421023199402017927",
+        "confirmation_counterparty": "",
+        "confirmation_recipient": "交通银行湖南省分行",
+        "commitment_recipient": "交通银行长沙科大支行",
+        "final_receipt_account": "",
+        "confirm_check_yes": 1,
+        "confirmation_note": ""
+      },
+      "items": [
+        {
+          "line_no": 1,
+          "marks": "N/M",
+          "description": "40 Side Door Container",
+          "package_qty": "1PKG",
+          "gross_weight": "4470KGS",
+          "net_weight": "",
+          "volume": "28CBM",
+          "quantity": 1,
+          "unit": "PKG"
+        }
+      ],
+      "doc_overrides": {
+        "invoice": {
+          "invoice_account_name": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
+          "invoice_bank_name": "BANKOFCOMMUNICATIONS",
+          "invoice_bank_address": "No.203,sanyavenue,kaifudistrict,changshacity,hunan province,China"
+        },
+        "contract": {
+          "contract_total": "2900"
+        },
+        "commitment": {
+          "received_currency_amount": "USD2900"
+        },
+        "bill_of_lading": {
+          "bl_final_destination": "Fremantle,AUTRALIA"
+        },
+        "packing_list": {
+          "packing_gross_weight": "",
+          "packing_net_weight": "4470KGS"
+        }
+      },
+      "payments": [
+        {
+          "amount": 2892,
+          "currency": "USD",
+          "payment_date": "2026-12-11",
+          "payer_name": "MAKK TRUCK REPAIR PTY LTD",
+          "method": "T/T",
+          "reference": "TT-20261211-2892",
+          "note": "出口海运运输款项"
+        }
+      ],
+      "slip": {
+        "amount": "USD 2,892.00",
+        "date": "2026-12-11",
+        "payer": "MAKK TRUCK REPAIR PTY LTD",
+        "filename": "payment_slip_WKJEAN261204101.png"
+      }
+    }
+  ]
+}
