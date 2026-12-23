@@ -6,7 +6,7 @@ import { requireAuth, requireRole, financePasswordPending, audit } from '../auth
 import { asyncH, httpError, sendErr } from './helpers.js';
 
 const router = express.Router();
-router.use(requireAuth, requireRole('finance', 'admin'));
+router.use('/backup', requireAuth, requireRole('finance', 'admin'));
 
 const BACKUP_TABLES = [
   'users', 'templates', 'template_files', 'template_bindings', 'template_versions', 'company_profiles',

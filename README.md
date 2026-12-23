@@ -286,6 +286,7 @@ Supabase RLS 验证（若使用 Supabase 托管）：
 - **GitHub 源码仓库**：`https://github.com/globalvertical/settlement-docs`，`docs/index.html` 作为 GitHub Pages 入口自动跳转到公网运行地址；GitHub Pages 地址 `https://globalvertical.github.io/settlement-docs/`。
 - **OAuth 回调**：GitHub OAuth App `GlobalVertical Settlement Docs (Local)` 已登记 `https://pc-202311041745.taile5b846.ts.net/api/auth/github/callback`（公网）与 `http://127.0.0.1:4173/api/auth/github/callback`（本地）。`APP_ORIGIN=https://pc-202311041745.taile5b846.ts.net`、`COOKIE_SECURE=auto`，Cookie 使用 `Secure; HttpOnly; SameSite=Lax`。
 - **实时同步**：公网页面加载同源 `/api` 与 SSE `/api/events`；业务员提交后，财务端通过 SSE 即时收到 `business_submitted` 事件并刷新待审核队列/弹窗提醒；财务修改/审核/作废后，业务员端收到 `finance_edited` / `business_approved` / `business_voided` 并刷新预览与通知；另有 18–25 秒轮询兜底。
+- **公网实时同步自查（已跑通）**：业务员端撤回 2054 业务后，财务端**未刷新页面**，待审核队列由 4 笔自动变为 3 笔且该行消失；业务员端重新提交后，财务端队列自动回到 4 笔、WKLEILA261211 行重新出现，并弹出“新提交的结汇业务待审核”提醒。业务员端与财务端 `GET /api/businesses/:id` 返回的合同号、买方、金额、品名、六份单证与版本数完全一致。测试期间临时关闭财务强制改密标志，结束后已恢复；财务初始密码未变，2054 最终仍为待审核。证据截图：[22-public-realtime-sync.png](docs/screenshots/22-public-realtime-sync.png)。
 - **本地地址**：`http://127.0.0.1:4173`（也可直接使用；OAuth 管理员入口请优先用公网地址）。
 - 进程管理：`npm run build && npm start`，或使用 pm2 / NSSM / Windows 任务计划守护 `node server/index.js`。
 - 更换域名或隧道时，请同步更新 `.env` 的 `APP_ORIGIN`、`GITHUB_CALLBACK_URL`，并到 GitHub OAuth App 加入新的回调地址，重启服务。

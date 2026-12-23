@@ -87,6 +87,16 @@ async function main() {
     check(r.status === 200 && r.data?.user?.ownerId === ownerA, `业务员可用${label} + 六位数字密码登录`, r.data?.error);
   }
 
+  // 业务员端实时能力（回归：备份路由守卫曾误拦 /api/notifications 与 /api/events）
+  r = await salesClient.get('/api/notifications');
+  check(r.status === 200 && Array.isArray(r.data?.notifications), '业务员可读取自己的通知中心', r.data?.error);
+  {
+    const ac = new AbortController();
+    const sse = await fetch(BASE + '/api/events', { headers: { Cookie: salesClient.cookie }, signal: ac.signal });
+    check(sse.status === 200 && (sse.headers.get('content-type') || '').includes('text/event-stream'), '业务员可建立 SSE 实时订阅（财务修改/审核事件会推送）');
+    ac.abort();
+  }
+
   // ------------------------------------------------------------------
   section('2. 财务固定账号登录与首次强制改密');
   const fin = new Client('finance');
