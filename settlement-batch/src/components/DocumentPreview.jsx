@@ -333,6 +333,104 @@ function PackingListPreview({ ctx }) {
   );
 }
 
+function AirWaybillPreview({ ctx }) {
+  return (
+    <div className="doc-air">
+      <div className="air-grid air-head">
+        <div className="air-shipper">
+          <span>Shipper’s Name and address</span>
+          <b>Company name:{ctx.seller_name_en}</b>
+        </div>
+        <div className="air-awb">
+          <small>Not negotiable</small>
+          <strong>Air Waybill</strong>
+          <small>issued by</small>
+        </div>
+      </div>
+      <div className="air-grid air-consignee-row">
+        <div>
+          <span>Consignee’s Name and address</span>
+          <div className="air-consignee">{ctx.buyer_name}</div>
+          <div>Attn: {ctx.responsible_person}</div>
+          <div>{ctx.buyer_address}</div>
+          <div>TEL: {ctx.buyer_phone}</div>
+        </div>
+        <div className="air-terms">
+          <div>Copies 1,2 and 3 of this Air Waybill are originals and have the same validity</div>
+          <p>It is agreed that the goods described herein are accepted for carriage in apparent good order and condition (except as noted) and SUBJECT TO THE CONDITION OF CONTRACT ON THE REVERSE HEREOF. ALL GOODS MAY BE CARRIED BY ANY OTHER MEANS INCLUDING ROAD OR ANY OTHER CARRIER UNLESS SPECIFIC CONTRARY INSTRUCTION IS DRAWN TO THE NOTICE CONCERNING CARRIER'S LIMITATION OF LIABILITY.</p>
+        </div>
+      </div>
+      <div className="air-grid air-agent-row">
+        <div><span>Issuing Carrier’s Agent Name and City</span><b>{ctx.air_agent_city}</b></div>
+        <div><span>Accounting Information</span></div>
+      </div>
+      <div className="air-grid air-agent-sub">
+        <div><span>Agent’s IATA Code</span></div>
+        <div><span>Account No</span></div>
+      </div>
+      <div className="air-grid air-departure">
+        <div><span>Airport of Departure (Addr. of first Carrier) and requested routing</span><b>{ctx.air_departure}</b></div>
+      </div>
+      <div className="air-grid air-route">
+        <div><span>to</span><b>{ctx.destination_label}</b></div>
+        <div><span>By first Carrier</span></div>
+        <div><span>Routing and Destination</span><b>{ctx.air_routing}</b></div>
+        <div><span>Currency</span></div>
+        <div><span>Chgs. code</span></div>
+        <div><span>Declared Value for Carriage</span><b>NVD</b></div>
+        <div><span>Declared Value for Customs</span><b>AS PER INV</b></div>
+      </div>
+      <div className="air-grid air-dest">
+        <div><span>Airport of Destination</span><b>{ctx.air_destination}</b></div>
+        <div><span>Flight/Date</span><b>{ctx.vessel_voyage}</b></div>
+        <div><span>Amount of Insurance</span><b>NIL</b></div>
+      </div>
+      <table className="air-goods">
+        <thead>
+          <tr>
+            <th>No. of<br />pieces<br />RCP</th>
+            <th>Gross<br />Weight</th>
+            <th>kg<br />lb</th>
+            <th>Rate<br />Class</th>
+            <th>Commodity<br />Item No.</th>
+            <th>Chargeable<br />Weight</th>
+            <th>Rate<br />Charge</th>
+            <th>Total</th>
+            <th>Nature and Quantity of Goods<br /><small>(incl. Dimensions or Volume)</small></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{ctx.air_pieces}</td>
+            <td>{ctx.air_gross_weight}</td>
+            <td>{ctx.air_weight_unit}</td>
+            <td>{ctx.air_rate_class}</td>
+            <td>{ctx.goods_description}</td>
+            <td>{ctx.air_chargeable_weight}</td>
+            <td>{ctx.air_rate_charge}</td>
+            <td />
+            <td>{ctx.air_nature}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="air-grid air-charges">
+        <div><span>Prepaid</span><b>Weight Charge</b><span>Collect</span></div>
+        <div><span>Other charges</span></div>
+      </div>
+      <div className="air-body-small">
+        Shipper certifies that the particulars on the face hereof are correct and that insofar as any part of the consignment contains dangerous goods, such part is properly described by name and is in proper condition for carriage by air according to the applicable Dangerous Goods Regulations.
+      </div>
+      <div className="air-signature">Signature of Shipper or Agent</div>
+      <div className="air-executed">
+        <span>Executed on <i>(Date)</i></span>
+        <span><i>(Place)</i></span>
+        <span>Signature of Issuing Carrier or its Agent</span>
+      </div>
+      <div className="air-original">ORIGINAL 4 (FOR SHIPPER)</div>
+    </div>
+  );
+}
+
 function BillOfLadingPreview({ ctx, tpl }) {
   const isGlobal = tpl.family === 'global';
   return (
@@ -395,7 +493,7 @@ export const PREVIEW_HEADERS = {
   contract: '销售合同',
   commitment: '承诺书',
   confirmation: '款项性质确认书',
-  bill_of_lading: '提单',
+  bill_of_lading: '提单（海运 B/L / 空运 Air Waybill）',
   packing_list: '装箱单',
   cny_statement: '跨境业务人民币结算收款说明',
 };
@@ -409,7 +507,11 @@ export default function DocumentPreview({ order, docType }) {
   else if (docType === 'contract') body = <ContractPreview ctx={ctx} tpl={tpl} />;
   else if (docType === 'commitment') body = <CommitmentPreview ctx={ctx} />;
   else if (docType === 'confirmation') body = <ConfirmationPreview ctx={ctx} />;
-  else if (docType === 'bill_of_lading') body = <BillOfLadingPreview ctx={ctx} tpl={tpl} />;
+  else if (docType === 'bill_of_lading') {
+    if (order.transport_mode === '空运') body = <AirWaybillPreview ctx={ctx} />;
+    else if (order.transport_mode === '海运') body = <BillOfLadingPreview ctx={ctx} tpl={tpl} />;
+    else body = <div className="preview-empty">请先在左侧选择运输方式（海运 / 空运），再生成对应提单版式。</div>;
+  }
   else if (docType === 'packing_list') body = <PackingListPreview ctx={ctx} />;
   else if (docType === 'cny_statement') body = <CnyStatementPreview ctx={ctx} />;
   return <div className={`paper paper-${docType}`}>{body}</div>;

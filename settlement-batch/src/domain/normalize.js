@@ -49,6 +49,15 @@ export function normalizeDate(value) {
     const d = Number(s.slice(6, 8));
     return validYmd(y, m, d) ? { value: `${y}-${pad2(m)}-${pad2(d)}`, error: null } : { value: s, error: `日期“${s}”无法识别，请用 YYYY-MM-DD 格式` };
   }
+  // Display-text dates from older workbooks (Excel US locale): 1/19/26 or 1/19/2026.
+  const us = cleanText(value).match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2}|\d{4})(?:\s+.*)?$/);
+  if (us) {
+    const yRaw = Number(us[3]);
+    const y = yRaw < 100 ? 2000 + yRaw : yRaw;
+    const m = Number(us[1]);
+    const d = Number(us[2]);
+    if (validYmd(y, m, d)) return { value: `${y}-${pad2(m)}-${pad2(d)}`, error: null };
+  }
   // Raw Excel serial date (e.g. General format typed date).
   if (/^\d{5}(\.\d+)?$/.test(s)) {
     const serial = Number(s);
@@ -186,6 +195,9 @@ export function resolveCountryValue(value) {
 export function normalizeOrderRow(raw, { sheetName = '', sheetTemplate = null, rowNumber = 0, idPrefix = '', issues = [], warnings = [] } = {}) {
   const row = {};
   const fieldErrors = [];
+  // A missing column means an old workbook (allow the sea default); a blank
+  // cell in the new template must be filled explicitly by the business.
+  const transportWasMissing = raw.transport_mode === undefined;
   const templateRaw = cleanText(raw.finance_template);
   let tpl = templateRaw ? resolveTemplate(templateRaw) : null;
   if (!templateRaw) tpl = sheetTemplate || null;
@@ -231,10 +243,12 @@ export function normalizeOrderRow(raw, { sheetName = '', sheetTemplate = null, r
 
   row.finance_template = tpl?.name || templateRaw || '';
   row.templateCode = templateCode;
-  // Old workbooks (before the CNY patch) have no 运输方式 column: default to 海运.
+  // Old workbooks without a 运输方式 column default to 海运. In the current
+  // template the column exists, so a blank cell stays blank and is validated.
   {
     const tm = cleanText(row.transport_mode);
-    if (!tm || /海运|sea/i.test(tm)) row.transport_mode = CNY_CONFIG.default_transport_mode || '海运';
+    if (transportWasMissing && !tm) row.transport_mode = CNY_CONFIG.default_transport_mode || '海运';
+    else if (/海运|sea/i.test(tm)) row.transport_mode = '海运';
     else if (/空运|air/i.test(tm)) row.transport_mode = '空运';
     else row.transport_mode = tm;
   }
@@ -307,7 +321,6 @@ export function applyOrderDefaults(input) {
   if (!row.marks) row.marks = 'N/M';
   if (!row.confirmation_counterparty) row.confirmation_counterparty = row.buyer_name || '';
   if (!row.confirm_check) row.confirm_check = '一致';
-  if (!row.transport_mode) row.transport_mode = CNY_CONFIG.default_transport_mode || '海运';
   if (row.currency) row.currency = normalizeCurrency(row.currency);
   row.gross_weight = normalizeUnitText(row.gross_weight, 'KGS');
   row.volume = normalizeUnitText(row.volume, 'CBM');

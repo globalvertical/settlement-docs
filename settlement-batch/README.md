@@ -1,4 +1,4 @@
-# 结汇资料批量工作台 v1.3
+# 结汇资料批量工作台 v1.4
 
 > 业务一张 Excel → 财务上传一个网页 → 批量生成、预览、修改、按业务员打包导出结汇资料。  
 > 六份基本单证；人民币收款另加《跨境业务人民币结算收款说明》；同一客户多笔款逐笔列示。
@@ -21,6 +21,7 @@
 8. **确认书汇款人**：取银行水单上的付款人（D 列客户付款名称 / 补充区付款人名称），不取发票 ATTN。
 9. **装箱单**：N.W 按用户要求留空不填；G.W、Meas. 必须带单位（系统统一为 KGS / CBM）。
 10. **一笔款多个单号**：按业务确认，只填写金额最大的那个单号作为确认单号；业务交给财务时说明各单号对应金额。系统只按填写的单号出资料。
+11. **海运 / 空运提单分版式（v1.4）**：运输方式（L 列）必须选择，模板不再预填；**海运生成海运提单 B/L，空运自动生成 Air Waybill 空运提单**。网页预览页签、文件名为“空运提单”，版式按 `51USD 空运提单.xls` 制作（保留原表格的合并单元格、线条图形、栏目与打印版式）。空运提单的出发/目的机场取装卸港字段，Flight/Date 取船名航次字段，费率/费用取“渠道发生运费（预估）”。原 `.xls` 参考在浏览器端输出为 `.xlsx`，仍为可编辑 Office 原件、不含 PDF。
 
 上述补丁以“补充字段 / 补充规则”方式加入，未改动四套模板的卖方、账号、收款账户、其他单证版式与原有功能。
 
@@ -32,6 +33,7 @@
 | [public/example.xlsx](public/example.xlsx) | 四套真实参考样例（含 2892 + 手续费 8 的含/不含手续费示例） |
 | [public/example-cny.xlsx](public/example-cny.xlsx) | 人民币示例：同一合同两笔收款（海运 222011）；另一单空运（222021） |
 | [public/templates/cny_statement.docx](public/templates/cny_statement.docx) | 跨境业务人民币结算收款说明模板（来自用户提供的银行表格） |
+| [public/templates/air_waybill.xlsx](public/templates/air_waybill.xlsx) | 空运提单 Air Waybill 模板（按 51USD 空运提单 .xls 参考制作，保留原线条图形） |
 | `src/` `public/` `tools/` | 网页源码、模板资产、生成与测试脚本 |
 
 在线网页首页也提供三个 Excel 的直接下载（同一份文件）。
@@ -55,6 +57,7 @@
   - V 收款抬头*；W 业务员英文名；X 业务员电话*；Y 业务员身份证号*；Z 合同日期*；AA 发票日期*；AB 开船日期*；AC 提单签发日期*；AD 确认书出具日期*；AE 发票号；AF 提单号；AG 客户类型*；AH 英文品名（品名含中文时必填）；AI 手续费（第1笔，选填）；AJ 最终目的地；AK 唛头；AL 确认书相对方；AM 确认书勾选；AN 确认书不一致说明；AO 付款人名称（留空=客户付款名称）。
 - 四套抬头、卖方、合同账号、发票账号、统一社会信用代码内置在 `shared/config.json`；生成时强制带入，不读取、不信任表格里的任何账号文本。
 - 下拉选项：收款抬头、客户类型、币种、国家（可输入中文 / 英文 / 代码，下拉为建议）、海运/空运、确认书勾选。
+- **运输方式（L 列）必须逐行选择，空白会校验拦截、不再默认海运**。海运生成海运提单 B/L（`templates/<抬头>/bill_of_lading.xlsx`）；空运生成 Air Waybill（`templates/air_waybill.xlsx`），两种版式、预览和文件名都不同。
 - 空行：只预填了收款抬头 / 运输方式 / 客户类型的行不会被当成订单；只有填了合同号、客户、金额、日期等业务字段才读取。
 - 日期 / 数字 / 文本格式已设好；业务员身份证号等为文本列，避免 18 位号码变成科学计数法。
 
@@ -104,9 +107,9 @@
 - 多文件合并：一次可选多个 Excel，按文件 → 工作表 → 行顺序合并；重复合同号会提示并给导出文件夹加序号。
 - 自动识别：按工作表 + 每行收款抬头识别四套模板；修改抬头后自动切换卖方、账号、信用代码并给出核对提示。
 - 收款明细编辑器：日期 / 金额（不含手续费）/ 手续费逐笔增删，自动显示不含手续费、手续费、含手续费合计。
-- 预览：六份基本单证；人民币订单自动多一个《跨境业务人民币结算收款说明》页签。承诺书单段、发票英文、确认书汇款人、箱单 N.W 留空与单位均已同步预览。
+- 预览：六份基本单证；人民币订单自动多一个《跨境业务人民币结算收款说明》页签。海运显示海运提单 B/L，空运显示 Air Waybill 空运提单，切换运输方式时页签和预览版式实时切换。承诺书单段、发票英文、确认书汇款人、箱单 N.W 留空与单位均已同步预览。
 - 导出：单个导出 / 导出所选 / 按业务员导出；ZIP 每单包含适用的 Office 原件 + `单证信息.txt`，批量包根目录附 `导出清单.txt`；**不含 PDF**。
-- 原始格式：形式发票 PI（xlsx）、销售合同（docx）、承诺书（docx）、款项性质确认书（docx）、提单（xlsx）、装箱单（docx）、人民币收款说明（docx，仅 CNY）。
+- 原始格式：形式发票 PI（xlsx）、销售合同（docx）、承诺书（docx）、款项性质确认书（docx）、装箱单（docx）、提单（海运为海运提单 xlsx；空运为 Air Waybill 空运提单 xlsx）、人民币收款说明（docx，仅 CNY）。
 - 持久化：批次与修改保存在本机浏览器 localStorage；换电脑或清缓存会丢失，可重新上传原 Excel。
 
 > 说明：ZIP 交付的是与参考包原本格式一致的 **Word / Excel 原件**；当前版本不生成 PDF，也没有公司 Logo / 页眉。如需给银行 PDF，可在 WPS / Word / Excel 中打开原件后自行导出。
@@ -130,9 +133,9 @@ settlement-batch/
 ├─ public/
 │  ├─ template.xlsx           空白 Excel 模板
 │  ├─ example.xlsx            填写示例
-│  ├─ example-cny.xlsx        人民币 / 多笔收款示例
+│  ├─ example-cny.xlsx        人民币 / 多笔收款示例（含一单空运）
 │  ├─ logo.png
-│  └─ templates/              四套模板源文件 + cny_statement.docx
+│  └─ templates/              四套模板源文件 + cny_statement.docx + air_waybill.xlsx
 ├─ src/
 │  ├─ App.jsx                 上传页 / 工作台 / 收款明细 / 导出
 │  ├─ components/DocumentPreview.jsx  单证预览（含 CNY 收款说明）
@@ -146,8 +149,10 @@ settlement-batch/
 ├─ tools/
 │  ├─ generate_excel.py       生成模板与示例（含 CNY / 多笔示例）
 │  ├─ build_cny_template.py   从用户 .doc/.docx 生成 CNY 模板
+│  ├─ build_air_waybill_template.py  从 51USD 空运提单 .xls 生成空运提单模板（保留原图形）
 │  ├─ make_qa_batch.py        生成 9 单批量测试表
 │  ├─ test-domain.mjs         领域层、单证、ZIP 与补丁测试
+│  ├─ check-tracker-selfcheck.mjs  用旧 21 列台账自查缺失字段（只读）
 │  ├─ qa-generate.mjs         批量生成 QA 文件
 │  ├─ ui-test.mjs             页面端到端测试
 │  ├─ ui-batch-test.mjs       9 单 / 按业务员导出测试
@@ -163,11 +168,13 @@ settlement-batch/
 cd settlement-batch
 npm install
 python tools/generate_excel.py       # 生成空白模板、四套示例、人民币示例
+python tools/build_air_waybill_template.py   # 从参考 .xls 重建空运提单模板（可选）
 python tools/make_qa_batch.py        # 生成 9 单及多文件测试表
 npm run build
 npm run preview -- --port 5180
 
 node tools/test-domain.mjs           # 领域 / 单证 / ZIP / 全部补丁断言
+node tools/check-tracker-selfcheck.mjs "E:\结汇资料\参考数据\美金结汇资料推进（收款一组）.xlsx"
 node tools/qa-generate.mjs           # 生成 QA 文件
 
 # 页面端到端（需本机 Edge；默认连接 http://127.0.0.1:5180/）
@@ -190,6 +197,9 @@ Windows 上如遇 esbuild 临时目录权限错误，可把 `TEMP` / `TMP` 指�
 
 ## 10. 已知边界
 
+- 空运提单按参考 .xls 版式制作，但在浏览器端输出为 `.xlsx`（与海运提单一致，可编辑、无 PDF）。如果必须严格输出 `.xls` 扩展名，需要在 WPS / Excel 中另存。
+- 用户提供的旧版 21 列《美金结汇资料推进（收款一组）》可通过网页读入并逐行标出缺失项，但它没有新版 41 列模板中的收款抬头、业务员电话/身份证、合同/发票/开船/提单/出具日期等必填字段；其中 19 行业务行还没有合同订单号。**旧台账直接上传时不能生成合规单证**，必须补齐这些源数据。可用 `node tools/check-tracker-selfcheck.mjs "路径"` 生成只读的缺失字段报告。
+- 参考名称为 51USD 的空运提单把货物英文名放在 Commodity Item 区域、体积放在 Nature and Quantity 区域，本系统保持同样的字段位置，以确保和财务手里的样张一致。
 - 一个合同号一行；同一合同多个品名请按报关 / 提单合并口径填写。一笔款多个单号时按业务确认填金额最大的单号，系统不会自动拆分一笔款。
 - 多笔款的手续费按笔填写；合同 / 承诺书金额按笔收款 + 手续费汇总，发票 / 确认书按收款（不含手续费）汇总。
 - 客户国家可填中文 / 英文 / 代码，系统自动换算；不认识的输入会在网页提示。

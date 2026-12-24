@@ -121,7 +121,7 @@ export async function buildZip(orders, { loader, mode = null, onProgress = null 
         const ctx = buildContext(o);
         const base = `${String(i + 1).padStart(3, '0')}  ${salesFolder(o)}  ${o.contract_no}  ${o.buyer_name}  ${o.finance_template}`;
         return ctx
-          ? `${base}  不含手续费 ${ctx.currency}${ctx.invoice_amount}  手续费 ${ctx.currency}${ctx.payment_fee_total}  含手续费 ${ctx.currency}${ctx.contract_total}`
+          ? `${base}  ${ctx.transport_mode}（${ctx.transport_mode === '空运' ? 'Air Waybill 空运提单' : 'B/L 海运提单'}）  不含手续费 ${ctx.currency}${ctx.invoice_amount}  手续费 ${ctx.currency}${ctx.payment_fee_total}  含手续费 ${ctx.currency}${ctx.contract_total}`
           : base;
       }),
       '',

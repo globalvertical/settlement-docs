@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, ArrowRight, BadgeCheck, Building2, Check, CheckCircle2,
   ChevronRight, CircleAlert, ClipboardCheck, Download, Eye, FileSpreadsheet, FileText,
-  Files, FolderArchive, Info, Landmark, Layers, Loader2, LockKeyhole, Package,
+  Files, FolderArchive, Info, Landmark, Layers, Loader2, LockKeyhole, Package, Plane,
   Pencil, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, ShieldCheck, Ship,
   Sparkles, Trash2, UploadCloud, UserRound, Users, X, ZoomIn, ZoomOut,
 } from 'lucide-react';
@@ -76,7 +76,7 @@ function hydrateBatch(raw) {
       const c = resolveCountryValue(o.country_cn || o.country || o.destination_label || o.country_en);
       o.country = c.value || '';
     }
-    if (!o.transport_mode) o.transport_mode = '海运';
+    if (o.transport_mode === undefined || o.transport_mode === null) o.transport_mode = '海运';
     if (!o.process_date) {
       const fromUpload = raw.uploadedAt ? localISODate(new Date(raw.uploadedAt)) : '';
       o.process_date = fromUpload || localISODate();
@@ -284,6 +284,7 @@ function UploadScreen({ onFiles, busy, onPickFile, dragActive, setDragActive, er
           <ul>
             <li><b>一笔款多个单号：</b>只填金额最大的那个单号作为确认单号，交给财务时说明各单号对应金额；系统按填写的单号出资料。</li>
             <li><b>同一合同多笔款：</b>第 1 笔填 H/J 及首笔手续费；第 2 笔及以后填《收款明细》。</li>
+            <li><b>海运 / 空运：</b>L 列必须选择。海运生成海运提单 B/L；空运自动切换为 Air Waybill 空运提单版式。</li>
             <li><b>手续费：</b>合同/承诺书用含手续费金额；发票/确认书用不含手续费金额。人民币收款另生成《跨境业务人民币结算收款说明》。</li>
             <li><b>其他：</b>承诺书日期=上传当天；承诺书不分段；汇款人=水单付款人；单证不带 Logo/页眉，不生成 PDF。</li>
           </ul>
@@ -497,14 +498,17 @@ function FieldControl({ field, value, onChange, error }) {
   if (field.key === 'finance_template') {
     control = (
       <select {...common}>
+        {!value ? <option value="">请选择收款抬头</option> : null}
         {TEMPLATES.map((t) => <option key={t.code} value={t.name}>{t.name}</option>)}
       </select>
     );
   } else if (field.type === 'select') {
     const opts = field.key === 'buyer_is_person' ? ['公司', '个人'] : (field.options || []);
     const extra = value && !opts.includes(value) ? [value] : [];
+    const needBlank = field.required && !value;
     control = (
       <select {...common}>
+        {needBlank ? <option value="">请选择</option> : null}
         {opts.map((x) => <option key={x} value={x}>{x}</option>)}
         {extra.map((x) => <option key={x} value={x}>{x}（当前值）</option>)}
       </select>
@@ -633,7 +637,8 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
               {dirty ? <span className="dirty-chip"><Pencil size={12} /> 有未保存修改</span> : null}
             </div>
             <p className="order-sub">
-              {draft.buyer_name} · 不含手续费 {fmtMoney(orderAmounts(draftOrder).net, draft.currency)}
+              {draft.buyer_name} · {draft.transport_mode === '空运' ? '空运（Air Waybill）' : draft.transport_mode === '海运' ? '海运（B/L）' : '运输方式待选'}
+              {' '}· 不含手续费 {fmtMoney(orderAmounts(draftOrder).net, draft.currency)}
               {orderAmounts(draftOrder).fee > 0 ? ` · 含手续费 ${fmtMoney(orderAmounts(draftOrder).gross, draft.currency)}` : ''}
               {' '}· 业务员 {draft.sales_name}
             </p>
@@ -652,7 +657,7 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
           <section className="preview-pane">
             <div className="doc-tabs" role="tablist" aria-label="结汇单证">
               {docs.map((d) => {
-                const Icon = DOC_ICONS[d.code];
+                const Icon = d.code === 'bill_of_lading' && draftOrder.transport_mode === '空运' ? Plane : DOC_ICONS[d.code];
                 return (
                   <button type="button" key={d.code} role="tab" aria-selected={activeDoc === d.code}
                     className={`doc-tab ${activeDoc === d.code ? 'is-active' : ''}`} onClick={() => setActiveDoc(d.code)}>
@@ -1051,6 +1056,16 @@ export default function App() {
           {batch.sheetReports?.some((r) => r.status === 'no-header') ? (
             <div className="sheet-warning"><AlertTriangle size={15} /> 有工作表未识别到表头，已跳过：{batch.sheetReports.filter((r) => r.status === 'no-header').map((r) => r.sheetName).join('、')}。系统只处理带模板表头的工作表。</div>
           ) : null}
+          {batch.sheetReports?.some((r) => r.status === 'parsed' && r.mappedColumns && r.mappedColumns < FIELDS.length) ? (
+            <div className="sheet-warning">
+              <AlertTriangle size={15} />
+              <span>
+                检测到旧版台账工作表（仅识别到 {Math.min(...batch.sheetReports.filter((r) => r.status === 'parsed' && r.mappedColumns).map((r) => r.mappedColumns))} / {FIELDS.length} 列）：
+                已读取 {batch.orders.length} 行并逐行核对，但缺少新版模板中的部分必填列（收款抬头、业务员电话/身份证、合同/发票/开船/提单/出具日期等）。
+                请用本页下载的新版模板补齐后再生成；旧台账直接上传会提示缺项，不会伪造数据。
+              </span>
+            </div>
+          ) : null}
           {batch.parseWarnings?.length ? (
             <div className="sheet-warning">
               <AlertTriangle size={15} />
@@ -1116,6 +1131,7 @@ export default function App() {
                     <th>单号 / 客户</th>
                     <th>收款抬头</th>
                     <th>业务员</th>
+                    <th>运输方式</th>
                     <th>金额（不含手续费）</th>
                     <th>首笔付款日期</th>
                     <th>状态</th>
@@ -1143,6 +1159,14 @@ export default function App() {
                         </td>
                         <td><TemplatePill code={o.templateCode} compact /></td>
                         <td><span className="sales-cell">{o.sales_name}</span></td>
+                        <td>
+                          {o.transport_mode === '空运' || o.transport_mode === '海运' ? (
+                            <span className={`transport-pill ${o.transport_mode === '空运' ? 'is-air' : 'is-sea'}`}>
+                              {o.transport_mode === '空运' ? <Plane size={12} /> : <Ship size={12} />}
+                              {o.transport_mode}
+                            </span>
+                          ) : <span className="transport-pill is-missing">待选</span>}
+                        </td>
                         <td>
                           <span className="amount-cell">
                             {fmtMoney(orderAmounts(o).net, o.currency)}

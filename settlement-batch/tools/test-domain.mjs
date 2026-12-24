@@ -8,7 +8,7 @@ import { buildContext, validateContextIdentity, dateCnSignature, localISODate } 
 import { generateAllDocuments, docInfoText } from '../src/domain/documents.js';
 import { buildZip } from '../src/domain/export.js';
 import { TEMPLATE_BY_CODE, FIELDS } from '../src/domain/schema.js';
-import { validateOrder, applyOrderDefaults, resolveCountryValue } from '../src/domain/normalize.js';
+import { validateOrder, applyOrderDefaults, resolveCountryValue, normalizeDate } from '../src/domain/normalize.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -124,8 +124,19 @@ for (const o of example.orders) {
   }
 }
 
-const blank = parseWorkbook(toArrayBuffer(fs.readFileSync(path.join(ROOT, 'public/template.xlsx'))), 'template.xlsx');
+const blankFile = path.join(ROOT, 'public/template.xlsx');
+const blank = parseWorkbook(toArrayBuffer(fs.readFileSync(blankFile)), 'template.xlsx');
 assert(blank.orders.length === 0, 'blank template must contain no orders');
+const blankWb = XLSX.read(fs.readFileSync(blankFile), { type: 'buffer' });
+const blankWs = blankWb.Sheets['造谊-公司'];
+assert(String(blankWs['L2']?.v || '').includes('海运/空运'), 'transport header present in new template');
+assert(String(blankWs['L3']?.v ?? '').trim() === '', 'transport mode is deliberately not prefilled');
+assert(normalizeDate('1/19/26').value === '2026-01-19', 'US display date parsing');
+const noTransport = clone(example.orders[0]);
+noTransport.transport_mode = '';
+const normalizedNoTransport = applyOrderDefaults(noTransport);
+validateOrder(normalizedNoTransport);
+assert(normalizedNoTransport.transport_mode === '' && normalizedNoTransport.issues.some((i) => i.key === 'transport_mode'), 'blank transport mode must block, not default');
 assert(FIELDS.length === 41, 'field count');
 assert(FIELDS.some((f) => f.key === 'goods_description_en'), 'english goods field');
 assert(FIELDS.some((f) => f.key === 'first_payment_fee'), 'fee field');
@@ -200,6 +211,31 @@ const airStatement = airDocs.find((d) => d.docType === 'cny_statement');
 const airText = await docxText(airStatement.buffer);
 assert(airText.includes('222021'), 'air BOP code in statement');
 assert(airText.includes('91430105MADBD6TW45'), 'global seller code');
+const airBl = airDocs.find((d) => d.docType === 'bill_of_lading');
+assert(airBl, 'air order has a bill_of_lading document');
+assert(airBl.label.includes('Air Waybill'), 'air B/L label is Air Waybill');
+assert(airBl.fileName.includes('_空运提单_') && airBl.ext === 'xlsx', 'air B/L file label/extension');
+assert(!airDocs.some((d) => d.fileName.includes('_提单_') && d.ext === 'xlsx'), 'air order must not use the sea B/L label');
+assert(airCtx.air_departure === 'SHENZHEN', 'air departure airport');
+assert(airCtx.air_routing === 'CN-AUS', 'air routing CN-AUS');
+assert(airCtx.air_destination === 'MELBOURNE,AUSTRALIA', 'air destination');
+assert(airCtx.air_pieces === '18', 'air pieces');
+assert(airCtx.air_gross_weight === '210' && airCtx.air_chargeable_weight === '210', 'air weights');
+assert(airCtx.air_rate_class === 'Q' && airCtx.air_weight_unit === 'K', 'air rate class/unit');
+assert(airCtx.air_rate_charge === '8320RMB', 'air rate/charge');
+assert(airCtx.air_nature === '2.8CBM', 'air nature/volume');
+const airZip = await readZip(airBl.buffer);
+assert(airZip.file('xl/drawings/drawing1.xml'), 'air waybill drawing/shape layer preserved');
+assert(!(await airZip.file('xl/sharedStrings.xml').async('string')).includes('{{'), 'no unrendered air tokens');
+const airCellsText = await xlsxText(airBl.buffer);
+assert(airCellsText.includes('Air Waybill'), 'air waybill title');
+assert(airCellsText.includes('Company name:Changsha Global Walker'), 'air shipper name');
+assert(airCellsText.includes('SKYBRIDGE PTY LTD') && airCellsText.includes('Attn: Liam Chen'), 'air consignee/attn');
+assert(airCellsText.includes('SHENZHEN') && airCellsText.includes('MELBOURNE,AUSTRALIA'), 'air airport fields');
+assert(airCellsText.includes('8320RMB') && airCellsText.includes('2.8CBM'), 'air charge/volume');
+const seaBl = cnyDocs.find((d) => d.docType === 'bill_of_lading');
+assert(seaBl.label === '提单' && seaBl.fileName.includes('_提单_'), 'sea order keeps the sea B/L name');
+assert((await xlsxText(seaBl.buffer)).includes('BILL OF LADING'), 'sea order uses the sea B/L form');
 
 for (const o of cny.orders) {
   const docs = await generateAllDocuments(o, { loader });
@@ -301,6 +337,7 @@ const fullCny = await buildZip(cny.orders, { loader, mode: 'batch' });
 const fullCnyZip = await JSZip.loadAsync(fullCny.data);
 const fullCnyNames = Object.keys(fullCnyZip.files).filter((n) => !fullCnyZip.files[n].dir);
 assert(fullCnyNames.length === 2 * 8 + 1, 'CNY batch zip contains 2 orders + manifest');
+assert(fullCnyNames.some((n) => n.includes('WKCNY26122402_空运提单_') && n.endsWith('.xlsx')), 'air order exports under 空运提单 in batch ZIP');
 assert(fullCnyNames.every((n) => !n.endsWith('.pdf')), 'batch ZIP no PDF');
 
 const fullUsd = await buildZip(example.orders, { loader, mode: 'batch' });

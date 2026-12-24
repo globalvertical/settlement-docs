@@ -45,7 +45,7 @@ NROWS = 200
 END_ROW = DATA_START + NROWS - 1
 PAYMENT_NAME = PAYMENT_SHEET.get("name", "收款明细")
 WEB_URL = "https://globalvertical.github.io/settlement-docs/batch/"
-VERSION = "v1.3 · 2026-12-24"
+VERSION = "v1.4 · 2026-12-24"
 
 NAVY = "17324D"
 NAVY_2 = "254A6B"
@@ -85,14 +85,14 @@ BASE_HINTS = {
     "currency": "人民币收款请填写 CNY（也识别 RMB / 人民币）；系统会额外生成《跨境业务人民币结算收款说明》。",
     "payment_date": "第 1 笔收款日期。第 2 笔及以后填《收款明细》。承诺书/确认书会逐笔列出并写合计。",
     "responsible_person": "客户为公司的，填对方公司负责人；承诺书会使用。留空时自动用客户联系人/客户名称。",
-    "transport_mode": "海运 / 空运。决定人民币收款说明的国际收支编码：海运 222011，空运 222021。",
+    "transport_mode": "必须填 海运 或 空运。海运生成海运提单 B/L；空运生成 Air Waybill 空运提单（版式不同）。同时决定人民币收款说明的国际收支编码：海运 222011，空运 222021。",
     "channel_name": "物流渠道名称（预报），选填，仅业务跟踪。",
     "channel_freight_estimate": "渠道发生运费（预估），选填，仅业务跟踪。",
     "goods_description": "货品名称，进入发票、合同、提单、装箱单；请填英文。若含中文，必须在补充区“英文品名”填英文。",
     "package_qty": "即包装数量/单证的件数，建议写 62 CTNS、3 PACKS 这类带单位格式。",
     "gross_weight": "可只填数字（按 kg），系统自动换算为 xxx KGS。",
     "volume": "可只填数字（按 CBM），系统自动换算为 xxx CBM。",
-    "vessel_voyage": "海运填船名船次，空运填航班航次。",
+    "vessel_voyage": "海运填船名船次，空运填航班号/日期（如 CZ 3101 / 24DEC）；空运提单带入 Flight/Date。",
     "pol": "装货港口（国内）。",
     "pod": "卸货港口（国外）；最终目的地留空时也使用此值。",
     "finance_template": "每行实际收款抬头；默认已按本工作表模板预填，改选其他模板时按行内抬头生成。",
@@ -207,10 +207,11 @@ def build_order_sheet(wb, template, samples=None):
         "填写规则：① A:U 与收款台账列顺序一致，V 列起为生成单证所需补充项（带 * 必填）。"
         "② 第 1 笔收款填 H 列金额 / J 列日期 + 首笔手续费；同一合同第 2 笔及以后填《收款明细》（含手续费）。"
         "③ H 列金额为银行水单实际入账（不含手续费）；合同/承诺书金额=收款金额+手续费，发票/确认书金额=收款金额。"
-        "④ 人民币收款（币种 CNY / RMB / 人民币）自动多生成《跨境业务人民币结算收款说明》：海运 222011、空运 222021。"
+        "④ 海运生成海运提单 B/L，空运生成 Air Waybill 空运提单；运输方式在 L 列必选。"
+        "⑤ 人民币收款（币种 CNY / RMB / 人民币）自动多生成《跨境业务人民币结算收款说明》：海运 222011、空运 222021。"
     )
     put(ws, 1, 1, note, font_obj=font(9.5, False, "4A3C2B"), fill_obj=fill(CREAM), align=LEFT_TOP)
-    ws.row_dimensions[1].height = 56
+    ws.row_dimensions[1].height = 64
 
     # Header row
     for i, col in enumerate(EXCEL_COLUMNS, start=1):
@@ -262,10 +263,12 @@ def build_order_sheet(wb, template, samples=None):
             if key in ("received_amount", "payment_date"):
                 c.fill = fill("FFF8E8")
 
-    # Defaults for every row: receipt title, transport mode, customer type.
+    # Defaults for every row: receipt title and customer type. Transport mode
+    # is left blank so sea/air (and therefore the B/L form) is an explicit choice.
+    # 运输方式 deliberately NOT prefilled: the sea/air choice changes both the
+    # B/L form and the CNY BOP code, so the business must select it per row.
     prefill = {
         "finance_template": template["name"],
-        "transport_mode": CNY_CONFIG.get("default_transport_mode", "海运"),
         "buyer_is_person": "公司" if template["wording"] == "company" else "个人",
     }
     for key, value in prefill.items():
@@ -530,7 +533,7 @@ def build_instructions_sheet(wb):
         "【多笔收款】承诺书会写“收到 XX 于 12月18日付的一笔款 RMB19219 和于 12月18日付的一笔款 RMB49935，合计 RMB69154”（有手续费时为含手续费金额）；款项性质确认书逐笔列明日期/不含手续费金额/汇款人，并显示合计；人民币收款说明在备注逐笔列示。",
         "【自动金额】H 列只是第 1 笔，不是合计。到账合计由系统汇总所有收款；合同/承诺书金额自动=收款+手续费，发票/确认书金额自动=收款。无需另填合同/发票金额。",
         "币种：人民币收款在 I 列填 CNY（或 RMB / 人民币）；系统按“收款币种=人民币”额外生成《跨境业务人民币结算收款说明》，单证中人民币显示 RMB。其他币种不生成该说明。",
-        "运输方式（L 列）填“海运”或“空运”：人民币收款说明的国际收支编码自动为 海运 222011 / 空运 222021。旧版没有 L 列的 Excel 自动默认海运。",
+        "运输方式（L 列）必选：海运生成海运提单 B/L；空运生成 Air Waybill 空运提单（版式自动切换）。人民币收款说明国际收支编码：海运 222011 / 空运 222021。旧版没有 L 列的 Excel 自动默认海运。",
         "国家（F 列）可填中文名、英文名或国家代码（如 澳大利亚 / Australia / AUS / AU），系统自动换算合同/确认书/目的地代码；下拉只作建议。",
         "数量（P 列）就是单证里的包装数量，建议写 62 CTNS；毛重（Q 列）、体积（R 列）可只填数字或带单位，系统统一为 KGS / CBM。箱单 N.W 按你的要求留空，不填。",
         "【英文发票】合同/发票为英文单证：货品名称建议直接填英文；如 O 列含中文，必须在补充区“英文品名”填英文。业务员英文名可留空，系统把中文姓名自动转拼音；发票 SHIPPER ATTN 与承诺书负责人均为 K 列负责人（中文自动转拼音）。款项性质确认书的汇款人取水单付款人（补充区“付款人名称”，留空=客户付款名称），不取发票 ATTN。",
@@ -571,7 +574,7 @@ def build_instructions_sheet(wb):
     section_title(ws, r, "五、导出的 ZIP 里有什么", NC); r += 1
     zip_items = [
         ("文件夹", "每个单号一个文件夹：业务员姓名 / 合同订单号_客户名称 /（单号导出时直接是 合同订单号_客户名称 /）。"),
-        ("六份基本单证", "形式发票 PI（xlsx）、销售合同（docx）、承诺书（docx）、款项性质确认书（docx）、提单（xlsx）、装箱单（docx）——全部保持原本 Office 格式，不生成 PDF。"),
+        ("六份基本单证", "形式发票 PI（xlsx）、销售合同（docx）、承诺书（docx）、款项性质确认书（docx）、装箱单（docx）、提单——海运为海运提单 B/L（xlsx），空运为 Air Waybill 空运提单（xlsx，按参考 51USD 空运提单版式）。全部保持 Office 格式，不生成 PDF。"),
         ("版本/金额口径", "合同与承诺书用含手续费金额；发票、确认书、提单、装箱单用不含手续费金额。承诺书正文为单段；承诺书日期=上传当天；确认书日期=确认书出具日期。所有单证均不带公司 Logo 和页眉。"),
         ("人民币补充单证", "收款币种为人民币时，另加《跨境业务人民币结算收款说明》（docx）：收款日期=第1笔收款日期；收款金额合计/无货物报关/服务贸易金额=不含手续费合计；国际收支编码 海运 222011 / 空运 222021；多笔款在备注逐笔列明。"),
         ("命名规则", "合同订单号_单证名称_金额币种_v1.扩展名；合同/承诺书金额含手续费，其余按不含手续费。例如 WKCNY26122401_承诺书_69154RMB_v1.docx。"),
@@ -653,7 +656,12 @@ def main():
     cny.save(cny_path)
     outputs.append((cny_path, "结汇资料业务信息表_人民币多笔收款示例.xlsx"))
     for src, name in outputs:
-        (DELIVERABLES / name).write_bytes(src.read_bytes())
+        try:
+            (DELIVERABLES / name).write_bytes(src.read_bytes())
+        except PermissionError:
+            # The deliverable copy may be open in WPS/Excel; the public web copy
+            # has already been saved, so do not fail the whole build here.
+            print(f"WARNING: could not update {DELIVERABLES / name} (file is open); web copy updated: {src}")
     print(json.dumps({
         "outputs": [str(s) for s, _ in outputs],
         "fields": len(FIELDS), "excel_columns": NCOLS,

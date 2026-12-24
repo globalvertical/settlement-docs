@@ -623,6 +623,55 @@ a { color: inherit; }
 .doc-cny .cny-foot { font-size: 12.5px; margin: 14px 0 9px; white-space: pre-wrap; }
 .doc-cny .cny-notes { font-size: 8.6px; color: #3c3c3c; line-height: 1.55; margin-top: 9px; }
 
+.transport-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; border: 1px solid transparent; font-size: 10.8px; font-weight: 600; white-space: nowrap; line-height: 1.5; }
+.transport-pill.is-air { color: #1f5e7c; background: #edf6fb; border-color: #cde2ee; }
+.transport-pill.is-sea { color: #526273; background: #f5f1e9; border-color: #e1d8c8; }
+.transport-pill.is-missing { color: var(--red); background: var(--red-soft); border-color: rgba(173, 68, 56, .2); }
+
+/* ---------- Air Waybill preview (IATA-style form) ---------- */
+.doc-air { font-family: "Times New Roman", "SimSun", serif; color: #111; font-size: 8.6px; line-height: 1.32; border-bottom: 1px solid #222; }
+.doc-air .air-grid { display: grid; gap: 1px; background: #222; border-left: 1px solid #222; border-right: 1px solid #222; border-top: 1px solid #222; }
+.doc-air .air-grid > div { background: #fff; padding: 4px 5px; min-width: 0; min-height: 28px; }
+.doc-air .air-grid span { display: block; font-size: 6.9px; line-height: 1.25; margin-bottom: 2px; }
+.doc-air .air-grid b { display: block; font-size: 9px; font-weight: 700; line-height: 1.35; }
+.air-head { grid-template-columns: 1.6fr 1fr; }
+.air-shipper b { font-size: 9.6px; }
+.air-awb { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.air-awb strong { font-size: 20px; font-weight: 700; line-height: 1.15; letter-spacing: .2px; }
+.air-awb small { font-size: 7px; line-height: 1.35; }
+.air-consignee-row { grid-template-columns: 1.6fr 1fr; }
+.air-consignee { font-weight: 700; font-size: 9.5px; margin-bottom: 1px; }
+.air-terms { font-size: 6.8px; line-height: 1.3; }
+.air-terms p { margin: 4px 0 0; font-size: 6.5px; }
+.air-agent-row { grid-template-columns: 1.6fr 1fr; }
+.air-agent-sub { grid-template-columns: 1fr 1fr; }
+.air-departure { grid-template-columns: 1fr; }
+.air-route { grid-template-columns: .65fr .82fr 1.2fr .62fr .65fr .92fr 1.05fr; }
+.air-dest { grid-template-columns: 1.35fr 1fr 1fr; }
+.air-route b, .air-dest b, .air-departure b { font-size: 9.2px; }
+.air-route span { font-size: 6.6px; }
+.air-goods { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid #222; border-top: 0; }
+.air-goods th, .air-goods td { border: 1px solid #222; padding: 3px 2px; vertical-align: top; text-align: center; }
+.air-goods th { font-size: 6.6px; font-weight: 700; line-height: 1.2; background: #fff; }
+.air-goods th small { font-size: 5.9px; font-weight: 400; }
+.air-goods td { height: 115px; font-size: 8.4px; }
+.air-goods th:nth-child(1), .air-goods td:nth-child(1) { width: 7%; }
+.air-goods th:nth-child(2), .air-goods td:nth-child(2) { width: 10%; }
+.air-goods th:nth-child(3), .air-goods td:nth-child(3) { width: 5%; }
+.air-goods th:nth-child(4), .air-goods td:nth-child(4) { width: 7%; }
+.air-goods th:nth-child(5), .air-goods td:nth-child(5) { width: 11%; }
+.air-goods th:nth-child(6), .air-goods td:nth-child(6) { width: 11%; }
+.air-goods th:nth-child(7), .air-goods td:nth-child(7) { width: 9%; }
+.air-goods th:nth-child(8), .air-goods td:nth-child(8) { width: 6%; }
+.air-goods th:nth-child(9), .air-goods td:nth-child(9) { width: 34%; }
+.air-charges { grid-template-columns: 1.4fr 1fr; }
+.air-charges span { margin-bottom: 4px; }
+.air-body-small { border-left: 1px solid #222; border-right: 1px solid #222; border-bottom: 1px solid #222; padding: 8px 5px; font-size: 6.9px; line-height: 1.35; min-height: 58px; }
+.air-signature { border-left: 1px solid #222; border-right: 1px solid #222; border-bottom: 1px solid #222; padding: 18px 5px 4px; text-align: right; font-size: 7.4px; }
+.air-executed { border-left: 1px solid #222; border-right: 1px solid #222; border-bottom: 1px solid #222; display: flex; justify-content: space-between; gap: 10px; padding: 7px 5px 10px; font-size: 7px; }
+.air-executed i { font-style: normal; display: inline-block; border-bottom: 1px solid #777; min-width: 70px; margin: 0 2px; }
+.air-original { text-align: center; font-size: 11px; margin-top: 5px; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1220px) {
   .landing { gap: 42px; padding-left: 34px; padding-right: 34px; }

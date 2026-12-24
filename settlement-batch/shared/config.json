@@ -336,7 +336,7 @@
       ],
       "width": 13,
       "group": "运输与货物",
-      "hint": "决定人民币收款说明的国际收支编码：海运 222011 / 空运 222021。旧版 Excel 未填此列时默认按海运处理。"
+      "hint": "必须选 海运 或 空运。海运生成海运提单 B/L；空运生成 Air Waybill 空运提单（含航班/日期、机场、运单字段）。同时决定人民币收款说明的国际收支编码：海运 222011，空运 222021。"
     },
     {
       "key": "pol",
@@ -345,7 +345,7 @@
       "type": "text",
       "width": 18,
       "group": "运输与货物",
-      "hint": "与提单、装箱单一致，例如 YANTIAN,CHINA、SHEKOU,CHINA。"
+      "hint": "海运装货港或空运起飞机场（空运例：SHENZHEN,CHINA 或 SHENZHEN）。"
     },
     {
       "key": "pod",
@@ -354,7 +354,7 @@
       "type": "text",
       "width": 22,
       "group": "运输与货物",
-      "hint": "与提单一致，例如 SYDNEY,AUSTRALIA、FREMANTLE,AUSTRALIA。"
+      "hint": "海运卸货港或空运目的地机场（空运例：MELBOURNE,AUSTRALIA）。"
     },
     {
       "key": "bl_final_destination",
@@ -371,7 +371,8 @@
       "required": true,
       "type": "text",
       "width": 28,
-      "group": "运输与货物"
+      "group": "运输与货物",
+      "hint": "海运填船名航次，空运填航班号/日期（例如 CZ 3101 / 24DEC）；空运提单会带入 Flight/Date。"
     },
     {
       "key": "marks",

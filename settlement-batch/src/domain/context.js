@@ -96,6 +96,14 @@ export function buildContext(row) {
   // The commitment date is the upload/processing date (not the confirmation
   // issue date); a stored process_date keeps it stable for a saved batch.
   const processDate = row.process_date || localISODate();
+  const leadingNumber = (value) => {
+    const m = String(value ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
+    return m ? m[0] : '';
+  };
+  const airPieces = leadingNumber(row.package_qty) || String(row.package_qty || '');
+  const airGross = leadingNumber(row.gross_weight) || String(row.gross_weight || '');
+  const airDeparture = String(row.pol || '').split(',')[0].trim();
+  const airNature = compactText(row.volume);
 
   // A country can be supplied as 中文/English/ISO code/alias; all three
   // document-level country tokens are then derived consistently.
@@ -103,6 +111,10 @@ export function buildContext(row) {
   const countryCn = countryEntry?.cn || row.country_cn || row.country || '';
   const countryEn = countryEntry?.en || row.country_en || '';
   const destinationLabel = countryEntry?.code || row.destination_label || '';
+  const airRouting = destinationLabel ? `CN-${destinationLabel}` : '';
+  const airRateCharge = row.channel_freight_estimate === '' || row.channel_freight_estimate === null || row.channel_freight_estimate === undefined
+    ? ''
+    : `${fmtNum(row.channel_freight_estimate)}${currency}`;
 
   // Canonical receipts: a single text field in older data is treated as one payment.
   // `amount` is the net bank-slip amount (fees excluded); `fee` is the handling
@@ -196,6 +208,19 @@ export function buildContext(row) {
     payment_gross_text: `${currency}${receivedGross}`,
     payment_detail_text: paymentDetailText,
     payment_detail_gross_text: paymentDetailGrossText,
+
+    // Air Waybill mapping (reference 51USD 空运提单.xls)
+    air_agent_city: 'CHANGSHA',
+    air_departure: airDeparture,
+    air_routing: airRouting,
+    air_destination: row.pod || '',
+    air_pieces: airPieces,
+    air_gross_weight: airGross,
+    air_weight_unit: 'K',
+    air_rate_class: 'Q',
+    air_chargeable_weight: airGross,
+    air_rate_charge: airRateCharge,
+    air_nature: airNature,
 
     // Cargo & transport
     transport_mode: transportMode,

@@ -27,6 +27,8 @@ export function assetPath(templateCode, doc) {
   return `templates/${templateCode}/${doc.code}.${doc.ext}`;
 }
 
+export const AIR_WAYBILL_PATH = 'templates/air_waybill.xlsx';
+
 export async function loadTemplateAssets(templateCode, loader) {
   const tpl = TEMPLATE_BY_CODE[templateCode];
   if (!tpl) throw new Error(`未知模板：${templateCode}`);
@@ -35,6 +37,8 @@ export async function loadTemplateAssets(templateCode, loader) {
   await Promise.all(needed.map(async (doc) => {
     out[doc.code] = await loader(assetPath(templateCode, doc));
   }));
+  // Shared Air Waybill form (one template for all four seller titles).
+  out.air_waybill = await loader(AIR_WAYBILL_PATH);
   return out;
 }
 

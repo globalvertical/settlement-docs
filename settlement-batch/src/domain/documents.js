@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import {
@@ -8,9 +9,10 @@ import {
   buildContext, validateContextIdentity, fmtNum,
 } from './context.js';
 import {
-  TEMPLATE_BY_CODE, DOCUMENTS, csvSafeName, cleanDirName, documentsForOrder, isCnyCurrency,
+  TEMPLATE_BY_CODE, DOCUMENTS, csvSafeName, cleanDirName, documentsForOrder, documentForOrder,
+  isCnyCurrency,
 } from './schema.js';
-import { assetPath, loadTemplateAssets } from './assets.js';
+import { assetPath, loadTemplateAssets, AIR_WAYBILL_PATH } from './assets.js';
 
 const TOKEN_RE = /\{\{([a-zA-Z0-9_]+)\}\}/g;
 
@@ -107,6 +109,48 @@ export async function fillXlsxTemplate(templateBuffer, ctx, docType = '') {
     }
   }
   return { buffer: buf, replacements: state.count };
+}
+
+function xmlEscape(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Fill an XLSX template without reading/rewriting it through ExcelJS.
+ *
+ * The Air Waybill reference is an IATA-style form made of many drawing shapes
+ * (lines/freeforms) on top of cells.  ExcelJS drops all drawing objects when
+ * it loads and writes a workbook, which would destroy the form.  For this one
+ * template every dynamic value lives in a shared-string placeholder; replacing
+ * those strings inside xl/sharedStrings.xml keeps every other part of the
+ * workbook (shapes, styles, merges, print setup, relationships) untouched.
+ */
+export async function fillPreservedXlsxTemplate(templateBuffer, ctx) {
+  const zip = await JSZip.loadAsync(toUint8Array(templateBuffer));
+  const shared = zip.file('xl/sharedStrings.xml');
+  if (!shared) throw new DocumentGenerationError('空运提单模板缺少 sharedStrings，无法套填');
+  let xml = await shared.async('string');
+  const missing = new Set();
+  xml = xml.replace(TOKEN_RE, (_, key) => {
+    if (!(key in ctx)) { missing.add(key); return ''; }
+    const value = ctx[key];
+    return value === null || value === undefined ? '' : xmlEscape(value);
+  });
+  if (missing.size) {
+    throw new DocumentGenerationError(`空运提单模板存在未提供数据的占位符：${[...missing].join(', ')}`);
+  }
+  // Any leftover token anywhere means the template/filler needs attention.
+  if (/\{\{[a-zA-Z0-9_]+\}\}/.test(xml)) {
+    throw new DocumentGenerationError('空运提单仍残留占位符，请检查模板');
+  }
+  zip.file('xl/sharedStrings.xml', xml);
+  const buf = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return { buffer: toUint8Array(buf) };
 }
 
 export async function fillDocxTemplate(templateBuffer, ctx) {
@@ -288,11 +332,12 @@ function mimeFor(ext) {
 export async function generateDocument(order, docType, { loader, assets = null, version = null } = {}) {
   const tpl = TEMPLATE_BY_CODE[order.templateCode];
   if (!tpl) throw new DocumentGenerationError('收款抬头未识别，无法生成单证');
-  const doc = DOCUMENTS.find((d) => d.code === docType);
-  if (!doc) throw new DocumentGenerationError(`未知单证类型：${docType}`);
-  if (doc.condition === 'cny' && !isCnyCurrency(order.currency)) {
+  const baseDoc = DOCUMENTS.find((d) => d.code === docType);
+  if (!baseDoc) throw new DocumentGenerationError(`未知单证类型：${docType}`);
+  if (baseDoc.condition === 'cny' && !isCnyCurrency(order.currency)) {
     throw new DocumentGenerationError('该单不是人民币收款，不需要生成《跨境业务人民币结算收款说明》');
   }
+  const doc = documentForOrder(baseDoc, order);
   const ctx = buildContext(order);
   if (!ctx) throw new DocumentGenerationError('无法构建单证数据上下文');
   const identityIssues = validateContextIdentity(ctx);
@@ -306,7 +351,15 @@ export async function generateDocument(order, docType, { loader, assets = null, 
   if (!doc.letter) {
     assetsMap = assets || await loadTemplateAssets(order.templateCode, loader);
   }
-  if (doc.code === 'invoice' || doc.code === 'bill_of_lading') {
+  const isAirBl = doc.code === 'bill_of_lading' && order.transport_mode === '空运';
+  if (isAirBl) {
+    if (!assetsMap.air_waybill) {
+      const airBuf = await loader(AIR_WAYBILL_PATH);
+      assetsMap = { ...assetsMap, air_waybill: airBuf };
+    }
+    const r = await fillPreservedXlsxTemplate(assetsMap.air_waybill, ctx);
+    buffer = r.buffer;
+  } else if (doc.code === 'invoice' || doc.code === 'bill_of_lading') {
     const r = await fillXlsxTemplate(assetsMap[doc.code], ctx, doc.code);
     buffer = r.buffer;
   } else if (doc.code === 'contract' || doc.code === 'packing_list' || doc.code === 'cny_statement') {
@@ -369,6 +422,7 @@ export function docInfoText(order) {
     `付款日期：${ctx.payment_date}`,
     `确认书出具日期：${ctx.issue_date}`,
     `承诺书日期（上传当天）：${ctx.commitment_date}`,
+    `运输方式：${ctx.transport_mode}（提单版式：${ctx.transport_mode === '空运' ? 'Air Waybill 空运提单' : '海运提单 B/L'}）`,
     '',
     `客户：${ctx.buyer_name}`,
     `客户类型：${ctx.buyer_is_person_text}`,

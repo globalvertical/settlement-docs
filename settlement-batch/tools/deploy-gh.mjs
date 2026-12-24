@@ -75,7 +75,7 @@ const README_BLOCK = (repoPath) => `<!-- settlement-batch:start -->
 - 人民币 / 多笔示例：[docs/batch/example-cny.xlsx](docs/batch/example-cny.xlsx)
 - 新工作台说明：[settlement-batch/README.md](https://github.com/globalvertical/settlement-docs/tree/main/settlement-batch)
 
-流程：业务按收款台账填写 A:U（V 列起为单证补充项；同一合同多笔款填《收款明细》；第 1 笔在 H/J + 手续费）→ 财务上传一个或多个 Excel → 按每行“收款抬头”匹配四套卖方/账户 → 生成形式发票、销售合同、承诺书、款项性质确认书、提单、装箱单；人民币收款另加《跨境业务人民币结算收款说明》→ 预览/修改 → 按业务员批量导出 ZIP。合同/承诺书用含手续费金额，发票/确认书用不含手续费金额；支持多笔收款；**只生成 Word / Excel 原件，不生成 PDF；单证不带 Logo / 页眉**。网页完全在浏览器本地处理，无需登录或后端。
+流程：业务按收款台账填写 A:U（V 列起为单证补充项；同一合同多笔款填《收款明细》；第 1 笔在 H/J + 手续费；运输方式必选）→ 财务上传一个或多个 Excel → 按每行“收款抬头”匹配四套卖方/账户 → 生成形式发票、销售合同、承诺书、款项性质确认书、装箱单和提单；**海运生成海运提单 B/L，空运生成 Air Waybill 空运提单**；人民币收款另加《跨境业务人民币结算收款说明》→ 预览/修改 → 按业务员批量导出 ZIP。合同/承诺书用含手续费金额，发票/确认书用不含手续费金额；支持多笔收款；**只生成 Word / Excel 原件，不生成 PDF；单证不带 Logo / 页眉**。网页完全在浏览器本地处理，无需登录或后端。
 <!-- settlement-batch:end -->`;
 
 async function main() {
@@ -157,7 +157,7 @@ async function main() {
 
   const tree = await api('POST', `/repos/${OWNER}/${REPO}/git/trees`, { base_tree: treeRec.sha, tree: entries });
   const commit = await api('POST', `/repos/${OWNER}/${REPO}/git/commits`, {
-    message: 'feat(batch): CNY statement, multi-receipt, fee rules and tracker-style Excel layout',
+    message: 'feat(batch): air waybill by transport mode, batch import/export and CNY/fee patch',
     tree: tree.sha,
     parents: [parent],
   });

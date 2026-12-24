@@ -38,7 +38,19 @@ for (const [src, dst] of [
   ['public/example-cny.xlsx', '结汇资料业务信息表_人民币多笔收款示例.xlsx'],
   ['README.md', '结汇资料批量工作台_使用说明.md'],
 ]) {
-  fs.copyFileSync(path.join(ROOT, src), path.join(DEL, dst));
+  try {
+    fs.copyFileSync(path.join(ROOT, src), path.join(DEL, dst));
+  } catch (err) {
+    if (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') {
+      // A concurrently open WPS/Excel window can hold the old deliverable.
+      // Keep a clearly versioned copy so the latest template is still usable.
+      const versioned = dst.replace(/\.xlsx?$/i, '_v1.4.xlsx');
+      fs.copyFileSync(path.join(ROOT, src), path.join(DEL, versioned));
+      console.warn(`WARN: ${dst} is open/locked; wrote ${versioned} instead`);
+    } else {
+      throw err;
+    }
+  }
 }
 
 const shotDir = path.join(DEL, '结汇资料批量工作台_界面截图');
@@ -53,6 +65,7 @@ const shots = [
   ['22-cny-statement.png', '06-人民币收款说明.png'],
   ['23-fee-order.png', '07-手续费含不含.png'],
   ['16-multifile-order.png', '08-多文件合并.png'],
+  ['24-air-waybill.png', '09-空运提单.png'],
 ];
 for (const [src, dst] of shots) {
   const p = path.join(ROOT, 'qa-ui', src);

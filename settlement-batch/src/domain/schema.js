@@ -178,8 +178,21 @@ export function documentsForCurrency(currency) {
   });
 }
 
+/** Bill of lading switches to the Air Waybill form when the shipment is by air. */
+export function documentForOrder(doc, order) {
+  if (doc.code === 'bill_of_lading' && order?.transport_mode === '空运') {
+    return {
+      ...doc,
+      label: '空运提单（Air Waybill）',
+      fileLabel: '空运提单',
+      short: '空运提单',
+    };
+  }
+  return doc;
+}
+
 export function documentsForOrder(order) {
-  return documentsForCurrency(order?.currency);
+  return documentsForCurrency(order?.currency).map((doc) => documentForOrder(doc, order));
 }
 
 export function cnyBopCodeForMode(mode) {

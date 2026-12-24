@@ -84,6 +84,48 @@ await page.locator('.payments-editor .payment-row').nth(2).locator('.payment-rem
 assert(await page.locator('.payments-editor .payment-row').count() === 2, 'remove receipt row');
 await page.locator('.order-modal .icon-btn[aria-label="关闭"]').click();
 
+// Air order: the same "提单" document must switch to the Air Waybill form.
+const seaRowText = await multiRow.innerText();
+assert(seaRowText.includes('海运'), 'sea row shows sea transport chip');
+const airRow = page.locator('.orders-table tbody tr', { hasText: 'WKCNY26122402' });
+const airRowText = await airRow.innerText();
+assert(airRowText.includes('空运'), 'air row shows air transport chip');
+await airRow.click();
+await page.waitForSelector('.order-modal');
+await page.waitForTimeout(450);
+assert(await page.locator('.order-modal .doc-tab').count() === 7, 'air CNY order has CNY statement tab');
+assert(await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).count() === 1, 'air order has Air Waybill tab');
+await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).click();
+await page.waitForTimeout(250);
+assert(await page.locator('.order-modal .doc-air').isVisible(), 'air waybill preview visible');
+assert(await page.locator('.order-modal .doc-bl').count() === 0, 'air preview does not show sea B/L');
+const airPreviewText = await page.locator('.order-modal .doc-air').innerText();
+assert(airPreviewText.includes('Air Waybill'), 'air preview title');
+assert(airPreviewText.includes('SKYBRIDGE PTY LTD'), 'air preview consignee');
+assert(airPreviewText.includes('Attn: Liam Chen'), 'air preview ATTN');
+assert(airPreviewText.includes('SHENZHEN') && airPreviewText.includes('MELBOURNE,AUSTRALIA'), 'air preview airports');
+assert(airPreviewText.includes('CZ 3101 / 24DEC'), 'air preview flight/date');
+assert(airPreviewText.includes('8320RMB'), 'air preview rate/charge');
+assert(airPreviewText.includes('2.8CBM'), 'air preview volume');
+await page.screenshot({ path: path.join(SHOTS, '24-air-waybill.png') });
+
+// Switching the transport mode switches the preview form live.
+await page.locator('#edit-transport_mode').selectOption('海运');
+await page.waitForTimeout(350);
+assert(await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).count() === 0, 'switching to sea removes Air Waybill label');
+assert(await page.locator('.order-modal .doc-tab', { hasText: '提单' }).count() === 1, 'sea B/L tab restored');
+await page.locator('.order-modal .doc-tab', { hasText: '提单' }).click();
+await page.waitForTimeout(200);
+assert(await page.locator('.order-modal .doc-bl').isVisible(), 'sea B/L preview visible after switching');
+assert(await page.locator('.order-modal .doc-air').count() === 0, 'air preview hidden after switching');
+await page.locator('#edit-transport_mode').selectOption('空运');
+await page.waitForTimeout(350);
+assert(await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).count() === 1, 'switching back restores Air Waybill label');
+await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).click();
+await page.waitForTimeout(200);
+assert(await page.locator('.order-modal .doc-air').isVisible(), 'air preview restored');
+await page.locator('.order-modal .icon-btn[aria-label="关闭"]').click();
+
 // Fee order: gross vs net appears in the table and in the documents/editor.
 await page.locator('input[type=file]').setInputFiles(path.join(ROOT, 'public/example.xlsx'));
 await page.waitForSelector('.orders-table tbody tr');
