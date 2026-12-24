@@ -62,7 +62,7 @@ for (const [src, dst] of shots) {
 // Source + built dist (no node_modules, QA outputs, .tmp, QA inputs).
 const zip = new JSZip();
 const prefix = 'settlement-batch/';
-const ignore = /(^|\/)(node_modules|qa-input|qa-output|qa-batch-out|qa-cny-out|qa-patch-out|qa-cny|qa-cny-pdf|qa-patch-pdf|qa-ui|\.tmp|deliverables)(\/|$)/;
+const ignore = /(^|\/)(node_modules|__pycache__|qa-input|qa-output|qa-batch-out|qa-cny-out|qa-patch-out|qa-cny|qa-cny-pdf|qa-patch-pdf|qa-ui|\.tmp|deliverables)(\/|$)/;
 function addTree(dir, relBase = '') {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);

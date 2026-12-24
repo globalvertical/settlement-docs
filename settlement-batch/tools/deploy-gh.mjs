@@ -97,7 +97,7 @@ async function main() {
     srcFiles.push({ abs: path.join(ROOT, rel), rel });
   }
   for (const dir of ['shared', 'src', 'tools', 'public', 'deploy']) {
-    srcFiles.push(...collectFiles(path.join(ROOT, dir), ROOT));
+    srcFiles.push(...collectFiles(path.join(ROOT, dir), ROOT).filter((f) => !/__pycache__|\.pyc$/.test(f.rel)));
   }
   const oldSource = new Set(treeRec.tree.filter((x) => x.type === 'blob' && x.path.startsWith('settlement-batch/')).map((x) => x.path));
   const entries = [];
