@@ -581,6 +581,48 @@ a { color: inherit; }
 .toast-error > svg { color: var(--red); }
 .toast-info > svg { color: var(--copper); }
 
+/* ---------- New patch: fee, multi-receipt, CNY statement ---------- */
+.btn-small { padding: 6px 10px; font-size: 11.5px; border-radius: 8px; gap: 5px; }
+.download-tile.wide { grid-column: span 2; background: #fffdf9; border-style: dashed; }
+.upload-rules {
+  margin-top: 13px; border: 1px solid rgba(164, 107, 42, .22); background: #fbf6ec;
+  border-radius: 12px; padding: 12px 14px;
+}
+.upload-rules-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--copper); margin-bottom: 5px; }
+.upload-rules ul { margin: 0; padding-left: 18px; color: #5e5344; font-size: 11.5px; line-height: 1.72; }
+.upload-rules li + li { margin-top: 3px; }
+.upload-rules b { color: var(--navy); font-weight: 700; }
+
+.payments-editor { background: #fbf7ef; border: 1px solid var(--line-soft); border-radius: 13px; padding: 12px 13px 10px; }
+.payments-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 10.8px; line-height: 1.55; margin-bottom: 9px; }
+.payments-head b { color: var(--navy); font-weight: 700; }
+.payments-rows { display: flex; flex-direction: column; gap: 8px; }
+.payment-row { display: grid; grid-template-columns: 30px 1fr 1fr 1fr 30px; gap: 8px; align-items: end; }
+.payment-row label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.payment-row label > span { font-size: 10.4px; color: #586775; font-weight: 600; line-height: 1.35; }
+.payment-row input {
+  width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  padding: 8px 9px; font-size: 12.2px; color: var(--ink); outline: none; min-width: 0;
+}
+.payment-row input:focus { border-color: var(--copper-2); box-shadow: 0 0 0 2px rgba(164, 107, 42, .1); }
+.payment-no { width: 25px; height: 25px; border-radius: 999px; display: grid; place-items: center; margin-bottom: 8px; background: var(--cream-2); color: var(--copper); font-weight: 700; font-size: 11px; }
+.payment-remove { margin-bottom: 2px; color: var(--muted); }
+.payment-remove:hover:not(:disabled) { color: var(--red); border-color: rgba(173, 68, 56, .35); }
+.payments-actions { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; margin-top: 10px; }
+.payments-actions > span { color: var(--muted); font-size: 10.6px; line-height: 1.5; }
+.payments-error { margin: 7px 0 0; }
+.amount-cell small { display: block; color: var(--muted); font-weight: 400; font-size: 10.3px; margin-top: 2px; white-space: nowrap; }
+
+.doc-cny { font-family: "Times New Roman", "SimSun", serif; color: #1e1e1e; font-size: 10px; line-height: 1.45; }
+.doc-cny .cny-attach { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+.doc-cny h1 { text-align: center; font-family: "SimSun", "Times New Roman", serif; font-size: 21px; font-weight: 700; margin: 0 0 7px; letter-spacing: 1px; }
+.doc-cny .cny-date { text-align: center; font-size: 11px; margin: 0 0 5px; }
+.cny-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9.4px; }
+.cny-table td { border: 1px solid #333; padding: 3px 5px; vertical-align: middle; line-height: 1.45; }
+.cny-table .cny-center { text-align: center; font-weight: 700; }
+.doc-cny .cny-foot { font-size: 12.5px; margin: 14px 0 9px; white-space: pre-wrap; }
+.doc-cny .cny-notes { font-size: 8.6px; color: #3c3c3c; line-height: 1.55; margin-top: 9px; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1220px) {
   .landing { gap: 42px; padding-left: 34px; padding-right: 34px; }

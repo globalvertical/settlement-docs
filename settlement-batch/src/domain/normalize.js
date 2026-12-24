@@ -1,4 +1,7 @@
-import { FIELD_BY_KEY, TEMPLATES, FAMILIES, COUNTRY_MAP, ORDER_SIGNAL_KEYS, resolveTemplate } from './schema.js';
+import {
+  FIELD_BY_KEY, TEMPLATES, FAMILIES, COUNTRY_MAP, ORDER_SIGNAL_KEYS, resolveTemplate,
+  CNY_CONFIG, normalizeCurrency, resolveCountry,
+} from './schema.js';
 
 export function cleanText(value) {
   if (value === null || value === undefined) return '';
@@ -100,6 +103,81 @@ export function normalizeConfirmCheck(value) {
   return { value: s, error: `确认书勾选“${s}”无法识别，请选择“一致”或“不一致”` };
 }
 
+/** Normalize one payment list. Amounts become numbers, dates stay YYYY-MM-DD. */
+export function normalizePayments(payments) {
+  if (!Array.isArray(payments)) return [];
+  return payments
+    .filter((p) => p && (cleanText(p.date) !== '' || p.amount !== '' && p.amount !== null && p.amount !== undefined))
+    .map((p) => {
+      const d = normalizeDate(p.date);
+      let amount = p.amount;
+      if (typeof amount !== 'number') {
+        if (amount === '' || amount === null || amount === undefined) amount = '';
+        else {
+          const n = normalizeNumber(amount);
+          amount = n.error ? amount : n.value;
+        }
+      }
+      let fee = p.fee;
+      if (fee === '' || fee === null || fee === undefined) fee = 0;
+      else if (typeof fee !== 'number') {
+        const f = normalizeNumber(fee);
+        fee = f.error ? fee : f.value;
+      }
+      return { date: d.value, amount, fee, ...(p.note ? { note: cleanText(p.note) } : {}) };
+    });
+}
+
+/**
+ * Keep derived scalars in sync:
+ *  - payment_date / first_payment_fee: first receipt
+ *  - received_amount: sum of net received amounts (WITHOUT fees)
+ * Contract/commitment use received + fees; invoice/confirmation use received.
+ */
+export function recalcPaymentFields(order) {
+  const ps = Array.isArray(order.payments) ? order.payments : [];
+  const first = ps[0];
+  order.payment_date = first?.date || '';
+  order.first_payment_fee = ps.length ? (first.fee === '' || first.fee === undefined ? 0 : first.fee) : '';
+  let total = 0;
+  for (const p of ps) {
+    const n = typeof p.amount === 'number' ? p.amount : Number(p.amount);
+    if (Number.isFinite(n)) total += n;
+  }
+  order.received_amount = ps.length ? Math.round(total * 1_000_000) / 1_000_000 : '';
+  return order;
+}
+
+/** Sheet columns say 毛重（kg）/体积（CBM） while the documents prefer unit suffixes. */
+export function addUnitIfNumeric(value, unit) {
+  const s = cleanText(value);
+  if (!s) return '';
+  if (/^-?\d+(\.\d+)?$/.test(s)) return `${s} ${unit}`;
+  return s;
+}
+
+/** Normalize weight/volume units to KGS / CBM (handles 358kg, 3.3cbm, numeric...). */
+export function normalizeUnitText(value, unit) {
+  let s = cleanText(value);
+  if (!s) return '';
+  s = s.replace(/(?:kgs?|千克|公斤)$/i, unit === 'KGS' ? ' KGS' : '');
+  s = s.replace(/(?:cbm|m³|m3|立方米)$/i, unit === 'CBM' ? ' CBM' : '');
+  if (/^-?\d+(\.\d+)?$/.test(s)) return `${s} ${unit}`;
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+export function hasChinese(value) {
+  return /[\u3400-\u9fff]/.test(String(value ?? ''));
+}
+
+export function resolveCountryValue(value) {
+  const s = cleanText(value);
+  if (!s) return { value: '', error: null };
+  const hit = resolveCountry(s);
+  if (!hit) return { value: s, error: `国家“${s}”无法识别，请选择常用国家（可填中文名、英文名、ISO 代码）` };
+  return { value: hit.cn, error: null };
+}
+
 /**
  * Turn one mapped spreadsheet row (formatted strings) into the flat order model.
  * `sheetTemplate` is the template inferred from the worksheet name, used when
@@ -125,15 +203,24 @@ export function normalizeOrderRow(raw, { sheetName = '', sheetTemplate = null, r
     if (field.type === 'date') {
       const r = normalizeDate(val);
       row[key] = r.value;
-      if (r.error) fieldErrors.push({ key, message: r.error });
+      if (r.error && !['payment_date', 'received_amount'].includes(key)) fieldErrors.push({ key, message: r.error });
     } else if (field.type === 'number') {
       const r = normalizeNumber(val);
       row[key] = r.value;
-      if (r.error) fieldErrors.push({ key, message: r.error });
+      if (r.error && !['payment_date', 'received_amount'].includes(key)) fieldErrors.push({ key, message: r.error });
     } else {
       row[key] = cleanText(val);
+      if (key === 'currency') row[key] = normalizeCurrency(row[key]);
+      if (key === 'country') {
+        const c = resolveCountryValue(row[key]);
+        row[key] = c.value;
+        if (c.error) fieldErrors.push({ key: 'country', message: c.error });
+      }
     }
   }
+  // Q/R columns are numeric kg / CBM in the tracker; documents want unit suffixes.
+  row.gross_weight = normalizeUnitText(row.gross_weight, 'KGS');
+  row.volume = normalizeUnitText(row.volume, 'CBM');
 
   const bt = normalizeBuyerType(raw.buyer_is_person, tpl);
   row.buyer_is_person = bt.value;
@@ -144,14 +231,30 @@ export function normalizeOrderRow(raw, { sheetName = '', sheetTemplate = null, r
 
   row.finance_template = tpl?.name || templateRaw || '';
   row.templateCode = templateCode;
+  // Old workbooks (before the CNY patch) have no 运输方式 column: default to 海运.
+  {
+    const tm = cleanText(row.transport_mode);
+    if (!tm || /海运|sea/i.test(tm)) row.transport_mode = CNY_CONFIG.default_transport_mode || '海运';
+    else if (/空运|air/i.test(tm)) row.transport_mode = '空运';
+    else row.transport_mode = tm;
+  }
+
+  // H/J on the main sheet are the FIRST receipt; further receipts come from
+  // the separate 收款明细 sheet. H/J are the net bank-slip amount (excluding fees);
+  // a per-receipt fee is carried alongside. Keep canonical payments + totals.
+  row.payments = normalizePayments([
+    row.payment_date || row.received_amount !== ''
+      ? { date: row.payment_date || '', amount: row.received_amount, fee: row.first_payment_fee === '' ? 0 : row.first_payment_fee }
+      : null,
+  ].filter(Boolean));
+  recalcPaymentFields(row);
 
   // Deterministic defaults — filled in after parsing so the resulting record is
   // always complete and every generated document displays the same values.
   if (!row.invoice_no) row.invoice_no = row.contract_no || '';
   if (!row.bl_no) row.bl_no = row.contract_no || '';
   if (!row.sales_name_en) row.sales_name_en = row.sales_name || '';
-  if (!row.buyer_contact) row.buyer_contact = row.buyer_name || '';
-  if (!row.responsible_person) row.responsible_person = row.buyer_contact || row.buyer_name || '';
+  if (!row.responsible_person) row.responsible_person = row.buyer_name || '';
   if (!row.payer_name) row.payer_name = row.buyer_name || '';
   if (!row.bl_final_destination) row.bl_final_destination = row.pod || '';
   if (!row.marks) row.marks = 'N/M';
@@ -183,6 +286,7 @@ export function stripForOriginal(order) {
   const o = {};
   for (const key of Object.keys(FIELD_BY_KEY)) o[key] = order[key];
   o.templateCode = order.templateCode;
+  if (Array.isArray(order.payments)) o.payments = order.payments.map((p) => ({ ...p }));
   return o;
 }
 
@@ -195,18 +299,23 @@ export function applyOrderDefaults(input) {
   if (!row.invoice_no) row.invoice_no = row.contract_no || '';
   if (!row.bl_no) row.bl_no = row.contract_no || '';
   if (!row.sales_name_en) row.sales_name_en = row.sales_name || '';
-  if (!row.buyer_contact) row.buyer_contact = row.buyer_name || '';
+  // K 负责人 is now the single source for invoice ATTN and commitment 负责人.
+  // (buyer_contact is kept only for reading old saved batches.)
   if (!row.responsible_person) row.responsible_person = row.buyer_contact || row.buyer_name || '';
   if (!row.payer_name) row.payer_name = row.buyer_name || '';
   if (!row.bl_final_destination) row.bl_final_destination = row.pod || '';
   if (!row.marks) row.marks = 'N/M';
   if (!row.confirmation_counterparty) row.confirmation_counterparty = row.buyer_name || '';
   if (!row.confirm_check) row.confirm_check = '一致';
+  if (!row.transport_mode) row.transport_mode = CNY_CONFIG.default_transport_mode || '海运';
+  if (row.currency) row.currency = normalizeCurrency(row.currency);
+  row.gross_weight = normalizeUnitText(row.gross_weight, 'KGS');
+  row.volume = normalizeUnitText(row.volume, 'CBM');
+  if (Array.isArray(row.payments)) {
+    row.payments = normalizePayments(row.payments);
+    recalcPaymentFields(row);
+  }
   return row;
-}
-
-function regionOf(text) {
-  return String(text || '').replace(/\s+/g, '').toLowerCase();
 }
 
 /**
@@ -228,6 +337,7 @@ export function validateOrder(order, allOrders = null) {
 
   for (const field of Object.values(FIELD_BY_KEY)) {
     if (field.key === 'finance_template') continue;
+    if (field.hidden || field.key === 'payment_date' || field.key === 'received_amount' || field.key === 'first_payment_fee') continue; // derived from payments
     if (field.required) {
       const v = order[field.key];
       if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) {
@@ -240,29 +350,53 @@ export function validateOrder(order, allOrders = null) {
   if (order.buyer_is_person !== '公司' && order.buyer_is_person !== '个人') {
     issues.push({ key: 'buyer_is_person', message: '客户类型必须为“公司”或“个人”' });
   }
+  const transportOptions = FIELD_BY_KEY.transport_mode?.options || ['海运', '空运'];
+  if (!transportOptions.includes(order.transport_mode)) {
+    issues.push({ key: 'transport_mode', message: '运输方式必须为“海运”或“空运”' });
+  }
   if (order.confirm_check !== '一致' && order.confirm_check !== '不一致') {
     issues.push({ key: 'confirm_check', message: '确认书勾选必须为“一致”或“不一致”' });
   }
   if (order.confirm_check === '不一致' && !String(order.confirmation_note || '').trim()) {
     issues.push({ key: 'confirmation_note', message: '确认书勾选为“不一致”时，必须填写不一致说明' });
   }
-  if (typeof order.business_amount === 'number' && !(order.business_amount > 0)) {
-    issues.push({ key: 'business_amount', message: '合同/发票金额必须大于 0' });
+
+  // ── 收款明细（支持同一客户多笔款） ───────────────────────────────────
+  // amount = 不含手续费（银行水单实际入账）；fee = 手续费；合同/承诺书用 amount+fee。
+  const payments = Array.isArray(order.payments) ? order.payments : [];
+  if (!payments.length) {
+    issues.push({ key: 'payments', message: '至少填写一笔收款：第 1 笔填在主表 H/J 列，更多笔填在《收款明细》' });
   }
-  if (typeof order.received_amount === 'number' && !(order.received_amount > 0)) {
-    issues.push({ key: 'received_amount', message: '实际到账金额必须大于 0' });
+  payments.forEach((p, i) => {
+    const n = i + 1;
+    const date = cleanText(p.date);
+    const amount = p.amount;
+    if (!date) issues.push({ key: 'payments', message: `第 ${n} 笔收款缺少收款日期` });
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) issues.push({ key: 'payments', message: `第 ${n} 笔收款日期“${date}”格式不正确，请用 YYYY-MM-DD` });
+    const amt = typeof amount === 'number' ? amount : Number(cleanText(amount));
+    if (amount === '' || amount === null || amount === undefined) issues.push({ key: 'payments', message: `第 ${n} 笔收款缺少收款金额` });
+    else if (!Number.isFinite(amt) || !(amt > 0)) issues.push({ key: 'payments', message: `第 ${n} 笔收款金额必须大于 0 的数字` });
+    const fee = p.fee === '' || p.fee === null || p.fee === undefined ? 0 : p.fee;
+    if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0) {
+      issues.push({ key: 'payments', message: `第 ${n} 笔手续费必须为不小于 0 的数字（没有手续费可留空）` });
+    }
+  });
+
+  // English names are required in the English contract/invoice. The
+  // supplemental English goods name is used when the base name contains Chinese.
+  const goods = cleanText(order.goods_description);
+  const goodsEn = cleanText(order.goods_description_en);
+  if (goodsEn && /[\u3400-\u9fff]/.test(goodsEn)) {
+    issues.push({ key: 'goods_description_en', message: '英文品名不能含中文；合同明细、发票、提单、装箱单必须使用英文品名' });
+  } else if (!goodsEn && /[\u3400-\u9fff]/.test(goods)) {
+    issues.push({ key: 'goods_description_en', message: '“货品名称”含中文，请补充英文品名（合同明细/发票/提单/装箱单使用英文）' });
   }
-  if (order.business_amount !== '' && typeof order.business_amount !== 'number') {
-    issues.push({ key: 'business_amount', message: '合同/发票金额必须为数字' });
-  }
-  if (order.received_amount !== '' && typeof order.received_amount !== 'number') {
-    issues.push({ key: 'received_amount', message: '实际到账金额必须为数字' });
-  }
+
   if (order.sales_id_no && !/^\d{15}$|^\d{17}[\dXx]$/.test(String(order.sales_id_no).replace(/\s+/g, ''))) {
     warnings.push({ key: 'sales_id_no', message: '业务员身份证号不是常见的 18 位（或 15 位）格式，请核对' });
   }
 
-  const dateKeys = ['contract_date', 'invoice_date', 'shipment_date', 'bill_issue_date', 'payment_date', 'issue_date'];
+  const dateKeys = ['register_date', 'contract_date', 'invoice_date', 'shipment_date', 'bill_issue_date', 'issue_date'];
   for (const key of dateKeys) {
     if (order[key] && !/^\d{4}-\d{2}-\d{2}$/.test(String(order[key]))) {
       issues.push({ key, message: `日期“${order[key]}”格式不正确，请用 YYYY-MM-DD 格式` });
@@ -279,16 +413,11 @@ export function validateOrder(order, allOrders = null) {
     warnings.push({ key: 'issue_date', message: '出具日期早于付款日期，请核对' });
   }
 
-  const map = COUNTRY_MAP.find((m) => m.cn === String(order.country_cn || '').trim());
-  if (map) {
-    if (order.country_en && regionOf(order.country_en) !== regionOf(map.en)) {
-      warnings.push({ key: 'country_en', message: `客户国家（英文）“${order.country_en}”与“${order.country_cn}”的常用写法“${map.en}”不一致` });
+  if (order.country) {
+    const map = COUNTRY_MAP.find((m) => m.cn === String(order.country).trim());
+    if (!map) {
+      issues.push({ key: 'country', message: `国家“${order.country}”无法识别，请从下拉列表选择` });
     }
-    if (order.destination_label && regionOf(order.destination_label) !== regionOf(map.code)) {
-      warnings.push({ key: 'destination_label', message: `目的地代码“${order.destination_label}”与“${order.country_cn}”的常用代码“${map.code}”不一致` });
-    }
-  } else if (order.country_cn) {
-    warnings.push({ key: 'country_cn', message: '客户国家不在模板对照表中，请确认中英文与国家代码是否对应' });
   }
 
   if (allOrders && order.contract_no) {

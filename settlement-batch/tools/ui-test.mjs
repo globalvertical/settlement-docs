@@ -54,8 +54,8 @@ await page.locator('.order-modal .doc-tab', { hasText: '承诺书' }).first().cl
 await page.screenshot({ path: path.join(SHOTS, '05-order-commitment.png') });
 
 // edit one field and save
-const contactInput = page.locator('#edit-buyer_contact');
-assert(await contactInput.inputValue() === 'Rowen', 'initial buyer_contact');
+const contactInput = page.locator('#edit-responsible_person');
+assert(await contactInput.inputValue() === 'Rowen', 'initial responsible person / invoice ATTN');
 await contactInput.fill('QA Contact');
 await page.waitForTimeout(300);
 assert(await page.locator('.dirty-chip').isVisible(), 'dirty chip after edit');
@@ -83,7 +83,7 @@ await page.waitForSelector('.orders-table tbody tr');
 assert(await page.locator('.orders-table tbody tr').first().innerText().then((t) => t.includes('已核对')), 'verified persisted after reload');
 await page.locator('.orders-table tbody tr').first().click();
 await page.waitForSelector('.order-modal');
-assert(await page.locator('#edit-buyer_contact').inputValue() === 'QA Contact', 'edit persisted after reload');
+assert(await page.locator('#edit-responsible_person').inputValue() === 'QA Contact', 'edit persisted after reload');
 assert(await page.locator('.version-chip').innerText() === 'v2', 'version persisted');
 await page.locator('.order-modal .icon-btn[aria-label="关闭"]').click();
 console.log('persistence OK');

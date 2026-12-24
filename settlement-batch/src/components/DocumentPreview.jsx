@@ -182,16 +182,63 @@ function ContractPreview({ ctx, tpl }) {
   );
 }
 
+function paymentPhrase(payments) {
+  if (!payments.length) return '';
+  const parts = payments.map((p) => `于${p.date_cn}付的一笔款项${p.gross_text}`);
+  if (parts.length === 1) return parts[0];
+  return parts.slice(0, -1).join('、') + '和' + parts[parts.length - 1];
+}
+
 function CommitmentPreview({ ctx }) {
-  const currency = `${ctx.currency}${ctx.received_amount}`;
+  const payments = ctx.payment_entries || [];
+  const multiple = payments.length > 1;
+  let body = `${ctx.seller_name_cn}收到${ctx.buyer_name}${paymentPhrase(payments)}${multiple ? `，合计${ctx.payment_gross_text}` : ''}，是一笔货物出口海运运输款项。`;
+  if (ctx.buyer_is_person_text === '公司') {
+    body += `因付款公司没有公章，特由该公司负责人${ctx.responsible_person}签字，签字后该合同具有法律效力。我司保证此笔交易的真实性。`;
+  } else {
+    body += '我司保证此笔交易的真实性。';
+  }
+  body += `如后续因此笔交易而给${ctx.commitment_recipient}带来的任何纠纷，皆由我司及业务员${ctx.sales_name}（身份证号码${ctx.sales_id_no}）共同承担。谢谢！`;
   return (
     <div className="doc-letter">
       <h1>承诺书</h1>
-      <p>{ctx.seller_name_cn}收到{ctx.buyer_name}于{ctx.payment_date_cn}付的一笔款项{currency}，是一笔货物出口海运运输款项。</p>
-      {ctx.buyer_is_person_text === '公司'
-        ? <p>因{ctx.buyer_name}没有公章，特由该公司负责人{ctx.responsible_person}签字，签字后该合同具有法律效力。我司保证此笔交易的真实性。</p>
-        : <p>我司保证此笔交易的真实性。</p>}
-      <p>如后续因此笔交易而给{ctx.commitment_recipient}带来的任何纠纷，皆由我司及业务员{ctx.sales_name}（身份证号码{ctx.sales_id_no}）共同承担。谢谢！</p>
+      <p>{body}</p>
+      <div className="letter-sign">
+        <div>{ctx.seller_name_cn}</div>
+        <div>{ctx.commitment_date_cn}</div>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmationPreview({ ctx }) {
+  const payments = ctx.payment_entries || [];
+  const multiple = payments.length > 1;
+  return (
+    <div className="doc-letter">
+      <h1>款项性质确认书</h1>
+      <p className="no-indent">{ctx.confirm_recipient}：</p>
+      {multiple ? payments.map((p, i) => (
+        <React.Fragment key={i}>
+          <p>本公司于 {p.date_cn_ymd} 收到下列款项：</p>
+          <p className="no-indent">币种/金额：{p.amount_text}</p>
+          <p className="no-indent">汇款人：{ctx.payer_name}</p>
+        </React.Fragment>
+      )) : (
+        <>
+          <p>本公司于 {ctx.payment_date_ymd_cn} 收到下列款项：</p>
+          <p className="no-indent">币种/金额：{ctx.net_currency_amount}</p>
+          <p className="no-indent">汇款人：{ctx.payer_name}</p>
+        </>
+      )}
+      <p>
+        {multiple ? `该笔款项合计 ${ctx.net_currency_amount}` : `该笔款项${ctx.net_currency_amount}`}，是一笔货物出口海运运输款项。
+        货物从中国运输到{ctx.country_cn}。我司与{ctx.confirmation_counterparty}签订了合同及开了形式发票金额为{ctx.net_currency_amount}。
+        此交易成本费用 元，付了运输代理费共计 元。
+      </p>
+      <p>本公司（本人）确认该笔款项为出口海运费，并确认：</p>
+      <p className="no-indent">{ctx.check_yes}该笔资金与本公司经营情况一致</p>
+      <p className="no-indent">{ctx.check_no}该笔资金与本公司经营情况不一致，具体说明如下{ctx.check_no === '☑' ? `：${ctx.confirmation_note}` : ''}</p>
       <div className="letter-sign">
         <div>{ctx.seller_name_cn}</div>
         <div>{ctx.issue_date_cn}</div>
@@ -200,22 +247,33 @@ function CommitmentPreview({ ctx }) {
   );
 }
 
-function ConfirmationPreview({ ctx }) {
-  const amount = `${ctx.currency}${ctx.received_amount}`;
+function CnyStatementPreview({ ctx }) {
   return (
-    <div className="doc-letter">
-      <h1>款项性质确认书</h1>
-      <p className="no-indent">{ctx.confirm_recipient}：</p>
-      <p>本公司于 {ctx.payment_date_ymd_cn} 收到下列款项：</p>
-      <p className="no-indent">币种/金额：{amount}</p>
-      <p className="no-indent">汇款人：{ctx.payer_name}</p>
-      <p>该笔款项{amount}，是一笔货物出口海运运输款项。货物从中国运输到{ctx.country_cn}。我司与{ctx.confirmation_counterparty}签订了合同及开了形式发票金额为{ctx.currency}{ctx.business_amount}。此交易成本费用 元，付了运输代理费共计 元。</p>
-      <p>本公司（本人）确认该笔款项为出口海运费，并确认：</p>
-      <p className="no-indent">{ctx.check_yes}该笔资金与本公司经营情况一致</p>
-      <p className="no-indent">{ctx.check_no}该笔资金与本公司经营情况不一致，具体说明如下{ctx.check_no === '☑' ? `：${ctx.confirmation_note}` : ''}</p>
-      <div className="letter-sign">
-        <div>{ctx.seller_name_cn}</div>
-        <div>{ctx.issue_date_cn}</div>
+    <div className="doc-cny">
+      <div className="cny-attach">附件 2</div>
+      <h1>跨境业务人民币结算收款说明</h1>
+      <p className="cny-date">收款日期：{ctx.payment_date_cny_form}</p>
+      <table className="cny-table">
+        <tbody>
+          <tr><td colSpan={4}>收款人名称：{ctx.seller_name_cn}</td></tr>
+          <tr><td colSpan={4}>组织机构代码（身份证件号码）：{ctx.seller_credit_code}</td></tr>
+          <tr><td colSpan={4}>收款金额合计：{ctx.received_amount_cny_form} 元</td></tr>
+          <tr><td colSpan={4} className="cny-center">货物贸易金额：　　　　元</td></tr>
+          <tr><td>预收货款项下：　　元</td><td>占合同金额比例：　%</td><td>期末　天后报关（结账期）</td><td /></tr>
+          <tr><td>已报关</td><td colSpan={3}>一般贸易／进料加工／来料加工／其他贸易／边境贸易等（略）</td></tr>
+          <tr><td colSpan={4}>无货物报关项下：{ctx.received_amount_cny_form} 元</td></tr>
+          <tr><td colSpan={4} className="cny-center">服务贸易金额：{ctx.received_amount_cny_form} 元</td></tr>
+          <tr><td colSpan={4}>国际收支编码：{ctx.cny_bop_code}</td></tr>
+          <tr><td>直接投资金额：　　元</td><td>国际收支编码：</td><td>证券投资金额：　　元</td><td>国际收支编码：</td></tr>
+          <tr><td>其他投资金额：　　元</td><td>国际收支编码：</td><td>收益与经常转移金额：　　元</td><td>国际收支编码：</td></tr>
+          <tr><td>资本账户金额：　　元</td><td>国际收支编码：</td><td colSpan={2} /></tr>
+          <tr><td colSpan={4}>备注：{ctx.cny_remark}</td></tr>
+          <tr><td colSpan={4}>本企业申明：本表所填内容真实无误。如有虚假，视为违反跨境人民币结算管理规定，将承担相应后果。</td></tr>
+        </tbody>
+      </table>
+      <div className="cny-foot">单位公章或财务专用章　　填报人：　　　　联系电话：</div>
+      <div className="cny-notes">
+        <strong>填表说明：</strong>一般贸易、来料加工贸易、进料加工贸易、边境贸易、其他贸易；无货物报关指未达到海关规定申报金额的邮寄进口或从境外付款但境内交货等方式。
       </div>
     </div>
   );
@@ -339,6 +397,7 @@ export const PREVIEW_HEADERS = {
   confirmation: '款项性质确认书',
   bill_of_lading: '提单',
   packing_list: '装箱单',
+  cny_statement: '跨境业务人民币结算收款说明',
 };
 
 export default function DocumentPreview({ order, docType }) {
@@ -352,5 +411,6 @@ export default function DocumentPreview({ order, docType }) {
   else if (docType === 'confirmation') body = <ConfirmationPreview ctx={ctx} />;
   else if (docType === 'bill_of_lading') body = <BillOfLadingPreview ctx={ctx} tpl={tpl} />;
   else if (docType === 'packing_list') body = <PackingListPreview ctx={ctx} />;
+  else if (docType === 'cny_statement') body = <CnyStatementPreview ctx={ctx} />;
   return <div className={`paper paper-${docType}`}>{body}</div>;
 }

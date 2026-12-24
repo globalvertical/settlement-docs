@@ -21,6 +21,9 @@ export async function browserAssetLoader(relPath) {
 }
 
 export function assetPath(templateCode, doc) {
+  // The CNY statement is a single shared bank-form template used by all four
+  // receipt titles (seller name/code are placeholders).
+  if (doc.code === 'cny_statement') return 'templates/cny_statement.docx';
   return `templates/${templateCode}/${doc.code}.${doc.ext}`;
 }
 

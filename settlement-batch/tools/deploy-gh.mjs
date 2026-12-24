@@ -72,9 +72,10 @@ const README_BLOCK = (repoPath) => `<!-- settlement-batch:start -->
 - 在线工作台：<https://globalvertical.github.io/settlement-docs/batch/>
 - 空白 Excel 模板：[docs/batch/template.xlsx](docs/batch/template.xlsx)
 - 填写示例：[docs/batch/example.xlsx](docs/batch/example.xlsx)
+- 人民币 / 多笔示例：[docs/batch/example-cny.xlsx](docs/batch/example-cny.xlsx)
 - 新工作台说明：[settlement-batch/README.md](https://github.com/globalvertical/settlement-docs/tree/main/settlement-batch)
 
-流程：业务在四张工作表按单号填写必填项 → 财务上传同一个 Excel → 按每一行的“收款抬头”自动匹配四套卖方/账户 → 生成形式发票、销售合同、承诺书、款项性质确认书、提单、装箱单 → 预览/修改 → 按业务员批量导出 ZIP。网页完全在浏览器本地处理，无需登录或后端。
+流程：业务按收款台账填写 A:U（V 列起为单证补充项；同一合同多笔款填《收款明细》；第 1 笔在 H/J + 手续费）→ 财务上传一个或多个 Excel → 按每行“收款抬头”匹配四套卖方/账户 → 生成形式发票、销售合同、承诺书、款项性质确认书、提单、装箱单；人民币收款另加《跨境业务人民币结算收款说明》→ 预览/修改 → 按业务员批量导出 ZIP。合同/承诺书用含手续费金额，发票/确认书用不含手续费金额；支持多笔收款；**只生成 Word / Excel 原件，不生成 PDF；单证不带 Logo / 页眉**。网页完全在浏览器本地处理，无需登录或后端。
 <!-- settlement-batch:end -->`;
 
 async function main() {
@@ -129,16 +130,24 @@ async function main() {
   // README note
   const readmeMeta = await api('GET', `/repos/${OWNER}/${REPO}/contents/README.md`);
   const readmeText = Buffer.from(readmeMeta.content, 'base64').toString('utf8');
-  if (!readmeText.includes('<!-- settlement-batch:start -->')) {
+  const blockRe = /<!-- settlement-batch:start -->[\s\S]*?<!-- settlement-batch:end -->/;
+  let nextReadme = null;
+  if (blockRe.test(readmeText)) {
+    const updated = readmeText.replace(blockRe, README_BLOCK());
+    if (updated !== readmeText) nextReadme = updated;
+  } else {
     const lines = readmeText.split('\n');
     const idx = lines.findIndex((l) => l.startsWith('# '));
     const at = idx >= 0 ? idx + 1 : 0;
     lines.splice(at, 0, '', README_BLOCK(), '');
-    const buf = Buffer.from(lines.join('\n'), 'utf8').toString('base64');
+    nextReadme = lines.join('\n');
+  }
+  if (nextReadme !== null) {
+    const buf = Buffer.from(nextReadme, 'utf8').toString('base64');
     const blob = DRY ? { sha: 'dryrun' } : await api('POST', `/repos/${OWNER}/${REPO}/git/blobs`, { content: buf, encoding: 'base64' });
     entries.push({ path: 'README.md', mode: '100644', type: 'blob', sha: blob.sha });
   } else {
-    console.log('README already contains settlement-batch block; left untouched');
+    console.log('README settlement-batch block already up to date');
   }
 
   if (DRY) {
@@ -148,7 +157,7 @@ async function main() {
 
   const tree = await api('POST', `/repos/${OWNER}/${REPO}/git/trees`, { base_tree: treeRec.sha, tree: entries });
   const commit = await api('POST', `/repos/${OWNER}/${REPO}/git/commits`, {
-    message: 'feat(batch): publish Excel-driven settlement workbench under docs/batch',
+    message: 'feat(batch): CNY statement, multi-receipt, fee rules and tracker-style Excel layout',
     tree: tree.sha,
     parents: [parent],
   });

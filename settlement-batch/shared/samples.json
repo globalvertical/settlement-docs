@@ -19,7 +19,6 @@
     "buyer_is_person": "公司",
     "buyer_address": "10 Railroad Avenue Exeter, NH USA 03833",
     "buyer_phone": "+1 (603)944-8297",
-    "buyer_contact": "Rowen",
     "responsible_person": "Rowen",
     "payer_name": "RE PRESCOTT CO INC",
     "country_cn": "美国",
@@ -33,14 +32,24 @@
     "goods_description": "Burger box",
     "package_qty": "62 CTNS",
     "gross_weight": "2244 KGS",
-    "net_weight": "",
     "volume": "22 CBM",
     "currency": "USD",
-    "business_amount": 2054,
     "received_amount": 2054,
     "confirmation_counterparty": "NOVELTY HOMES",
     "confirm_check": "一致",
-    "confirmation_note": ""
+    "confirmation_note": "",
+    "country": "美国",
+    "transport_mode": "海运",
+    "register_date": "2026-11-08",
+    "channel_name": "",
+    "channel_freight_estimate": "",
+    "payments": [
+      {
+        "date": "2026-12-14",
+        "amount": 2054,
+        "fee": 0
+      }
+    ]
   },
   {
     "template": "zaoyi_personal",
@@ -62,7 +71,6 @@
     "buyer_is_person": "公司",
     "buyer_address": "Lot 6/Unit G39, 4-6 Gymea Circuit, Rouse Hill. NSW 2155",
     "buyer_phone": "0404950765",
-    "buyer_contact": "Aman Mehndiratta",
     "responsible_person": "Aman Mehndiratta",
     "payer_name": "SILK SERENADE PTY LTD",
     "country_cn": "澳大利亚",
@@ -76,14 +84,24 @@
     "goods_description": "artificial plants",
     "package_qty": "520 CTNS",
     "gross_weight": "1080 KGS",
-    "net_weight": "",
     "volume": "10 CBM",
     "currency": "USD",
-    "business_amount": 2964,
     "received_amount": 2964,
     "confirmation_counterparty": "SILK SERENADE PTY LTD",
     "confirm_check": "一致",
-    "confirmation_note": ""
+    "confirmation_note": "",
+    "country": "澳大利亚",
+    "transport_mode": "海运",
+    "register_date": "2026-10-01",
+    "channel_name": "",
+    "channel_freight_estimate": "",
+    "payments": [
+      {
+        "date": "2026-12-17",
+        "amount": 2964,
+        "fee": 0
+      }
+    ]
   },
   {
     "template": "global_personal",
@@ -105,7 +123,6 @@
     "buyer_is_person": "个人",
     "buyer_address": "6-6 Eileen street Hadfield 3046 Melbourne Victoria",
     "buyer_phone": "+61 410 344 104",
-    "buyer_contact": "ASSIA HAOUCHAR",
     "responsible_person": "ASSIA HAOUCHAR",
     "payer_name": "ASSIA HAOUCHAR",
     "country_cn": "澳大利亚",
@@ -119,14 +136,24 @@
     "goods_description": "rushes, paper bags, and LED lights",
     "package_qty": "8 CTNS",
     "gross_weight": "91.15 KGS",
-    "net_weight": "",
     "volume": "0.98 CBM",
     "currency": "USD",
-    "business_amount": 197.6,
     "received_amount": 197.6,
     "confirmation_counterparty": "ASSIA HAOUCHAR",
     "confirm_check": "一致",
-    "confirmation_note": ""
+    "confirmation_note": "",
+    "country": "澳大利亚",
+    "transport_mode": "海运",
+    "register_date": "2026-10-27",
+    "channel_name": "",
+    "channel_freight_estimate": "",
+    "payments": [
+      {
+        "date": "2026-12-18",
+        "amount": 197.6,
+        "fee": 0
+      }
+    ]
   },
   {
     "template": "global_company",
@@ -148,7 +175,6 @@
     "buyer_is_person": "公司",
     "buyer_address": "171 BARRY AVE,ROSSMORE NSW 2557",
     "buyer_phone": "+61 405 771 111",
-    "buyer_contact": "Ousama",
     "responsible_person": "Ousama",
     "payer_name": "MAKK TRUCK REPAIR PTY LTD",
     "country_cn": "澳大利亚",
@@ -162,13 +188,23 @@
     "goods_description": "40 Side Door Container",
     "package_qty": "1 PKG",
     "gross_weight": "4470 KGS",
-    "net_weight": "",
     "volume": "28 CBM",
     "currency": "USD",
-    "business_amount": 2892,
     "received_amount": 2892,
     "confirmation_counterparty": "MAKK TRUCK REPAIR PTY LTD",
     "confirm_check": "一致",
-    "confirmation_note": ""
+    "confirmation_note": "",
+    "country": "澳大利亚",
+    "transport_mode": "海运",
+    "register_date": "2026-11-27",
+    "channel_name": "",
+    "channel_freight_estimate": "",
+    "payments": [
+      {
+        "date": "2026-12-11",
+        "amount": 2892,
+        "fee": 8
+      }
+    ]
   }
 ]

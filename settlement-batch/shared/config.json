@@ -6,17 +6,79 @@
     "logo": "logo.png"
   },
   "documents": [
-    { "code": "invoice", "label": "形式发票 PI", "fileLabel": "形式发票PI", "short": "发票", "ext": "xlsx", "letter": false },
-    { "code": "contract", "label": "销售合同", "fileLabel": "销售合同", "short": "合同", "ext": "docx", "letter": false },
-    { "code": "commitment", "label": "承诺书", "fileLabel": "承诺书", "short": "承诺书", "ext": "docx", "letter": true },
-    { "code": "confirmation", "label": "款项性质确认书", "fileLabel": "款项性质确认书", "short": "确认书", "ext": "docx", "letter": true },
-    { "code": "bill_of_lading", "label": "提单", "fileLabel": "提单", "short": "提单", "ext": "xlsx", "letter": false },
-    { "code": "packing_list", "label": "装箱单", "fileLabel": "装箱单", "short": "装箱单", "ext": "docx", "letter": false }
+    {
+      "code": "invoice",
+      "label": "形式发票 PI",
+      "fileLabel": "形式发票PI",
+      "short": "发票",
+      "ext": "xlsx",
+      "letter": false
+    },
+    {
+      "code": "contract",
+      "label": "销售合同",
+      "fileLabel": "销售合同",
+      "short": "合同",
+      "ext": "docx",
+      "letter": false
+    },
+    {
+      "code": "commitment",
+      "label": "承诺书",
+      "fileLabel": "承诺书",
+      "short": "承诺书",
+      "ext": "docx",
+      "letter": true
+    },
+    {
+      "code": "confirmation",
+      "label": "款项性质确认书",
+      "fileLabel": "款项性质确认书",
+      "short": "确认书",
+      "ext": "docx",
+      "letter": true
+    },
+    {
+      "code": "bill_of_lading",
+      "label": "提单",
+      "fileLabel": "提单",
+      "short": "提单",
+      "ext": "xlsx",
+      "letter": false
+    },
+    {
+      "code": "packing_list",
+      "label": "装箱单",
+      "fileLabel": "装箱单",
+      "short": "装箱单",
+      "ext": "docx",
+      "letter": false
+    },
+    {
+      "code": "cny_statement",
+      "label": "跨境业务人民币结算收款说明",
+      "fileLabel": "跨境业务人民币结算收款说明",
+      "short": "收款说明",
+      "ext": "docx",
+      "letter": false,
+      "condition": "cny"
+    }
   ],
+  "cny_statement": {
+    "bop_codes": {
+      "海运": "222011",
+      "空运": "222021"
+    },
+    "default_transport_mode": "海运",
+    "default_bop_code": "222011",
+    "source_file": "E:\\结汇资料\\参考数据\\跨境业务人民币结算收款说明.doc",
+    "trade_category": "服务贸易 / 无货物报关"
+  },
   "families": {
     "zaoyi": {
       "seller_name_en": "CHANGSHA ZAOYI IMPORTING EXPORTING CO.LTD.",
       "seller_name_cn": "长沙造谊进出口贸易有限公司",
+      "unified_social_credit_code": "91430105MA4L18LP9E",
       "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
       "contract_account": "431302888143000011292",
       "invoice_account": "431302888143000011292",
@@ -32,6 +94,7 @@
     "global": {
       "seller_name_en": "Changsha Global Walker Supply Chain Management Co., Ltd",
       "seller_name_cn": "长沙市环球沃客供应链管理有限公司",
+      "unified_social_credit_code": "91430105MADBD6TW45",
       "seller_address": "Room 13012, Commercial Complex (Including Office Buildings), Zone B, Kaifu Wanda Plaza, No. 589 Zhongshan Road, Tongtai Street Sub-district, Kaifu District, Changsha City",
       "contract_account": "431302888013002600913",
       "invoice_account": "431899991010004221226",
@@ -84,60 +147,830 @@
     }
   ],
   "fields": [
-    { "key": "finance_template", "label": "收款抬头*", "required": true, "type": "select", "optionsFrom": "templates", "width": 23, "group": "单据", "hint": "决定我司卖方抬头与收款账户，来自系统内置的四套模板，可下拉选择。留空时自动使用所在工作表对应模板。" },
-    { "key": "sales_name", "label": "业务员*", "required": true, "type": "text", "width": 14, "group": "业务员", "hint": "用于按业务员筛选、分组与批量导出 ZIP。" },
-    { "key": "sales_name_en", "label": "业务员英文名（留空自动）", "required": false, "type": "text", "width": 20, "group": "业务员", "hint": "用于发票 ATTN；留空时自动使用业务员姓名。" },
-    { "key": "sales_phone", "label": "业务员电话*", "required": true, "type": "text", "width": 18, "group": "业务员" },
-    { "key": "sales_id_no", "label": "业务员身份证号*", "required": true, "type": "text", "width": 22, "group": "业务员" },
-    { "key": "contract_no", "label": "合同号*", "required": true, "type": "text", "width": 23, "group": "单据" },
-    { "key": "invoice_no", "label": "发票号（留空自动）", "required": false, "type": "text", "width": 23, "group": "单据", "hint": "留空时自动使用合同号。" },
-    { "key": "bl_no", "label": "提单号（留空自动）", "required": false, "type": "text", "width": 23, "group": "单据", "hint": "留空时自动使用合同号。" },
-    { "key": "contract_date", "label": "合同日期*", "required": true, "type": "date", "width": 13, "group": "单据" },
-    { "key": "invoice_date", "label": "发票日期*", "required": true, "type": "date", "width": 13, "group": "单据" },
-    { "key": "shipment_date", "label": "开船日期*", "required": true, "type": "date", "width": 13, "group": "单据" },
-    { "key": "bill_issue_date", "label": "提单签发日期*", "required": true, "type": "date", "width": 15, "group": "单据" },
-    { "key": "payment_date", "label": "付款日期*", "required": true, "type": "date", "width": 13, "group": "单据", "hint": "实际收款日期，用于承诺书、款项性质确认书。" },
-    { "key": "issue_date", "label": "出具日期*", "required": true, "type": "date", "width": 13, "group": "单据", "hint": "承诺书、款项性质确认书的落款日期。" },
-    { "key": "buyer_name", "label": "客户名称*", "required": true, "type": "text", "width": 30, "group": "客户", "hint": "英文名称与合同、发票、提单一致（个人填姓名）。" },
-    { "key": "buyer_is_person", "label": "客户类型*", "required": true, "type": "select", "options": ["公司", "个人"], "width": 12, "group": "客户", "hint": "公司客户：承诺书包含负责人签字条款；个人客户：不包含该条款。" },
-    { "key": "buyer_address", "label": "客户地址*", "required": true, "type": "text", "width": 36, "group": "客户" },
-    { "key": "buyer_phone", "label": "客户电话*", "required": true, "type": "text", "width": 18, "group": "客户" },
-    { "key": "buyer_contact", "label": "客户联系人", "required": false, "type": "text", "width": 16, "group": "客户", "hint": "用于发票 ATTN；留空时自动使用客户名称。" },
-    { "key": "responsible_person", "label": "负责人/签字人", "required": false, "type": "text", "width": 18, "group": "客户", "hint": "用于承诺书；留空时自动使用客户联系人或客户名称。" },
-    { "key": "payer_name", "label": "付款人名称", "required": false, "type": "text", "width": 28, "group": "客户", "hint": "用于款项性质确认书；留空时自动使用客户名称。" },
-    { "key": "country_cn", "label": "客户国家（中文）*", "required": true, "type": "select", "options": ["美国", "澳大利亚", "加拿大", "英国", "新西兰", "德国", "法国", "日本", "韩国", "新加坡", "马来西亚", "中国香港", "中国台湾"], "width": 16, "group": "客户" },
-    { "key": "country_en", "label": "客户国家（英文）*", "required": true, "type": "select", "options": ["American", "Australia", "Canadian", "British", "New Zealand", "German", "French", "Japanese", "Korean", "Singaporean", "Malaysian", "Hong Kong", "Taiwan"], "width": 17, "group": "客户", "hint": "销售合同英文适用法律使用，按参考模板填写（如 Australia、American）。" },
-    { "key": "destination_label", "label": "目的地代码*", "required": true, "type": "select", "options": ["USA", "AUS", "CAN", "GBR", "NZL", "DEU", "FRA", "JPN", "KOR", "SGP", "MYS", "HKG", "TWN"], "width": 14, "group": "客户" },
-    { "key": "pol", "label": "装运港*", "required": true, "type": "text", "width": 18, "group": "运输与货物", "hint": "与提单、装箱单一致，例如 YANTIAN,CHINA、SHEKOU,CHINA。" },
-    { "key": "pod", "label": "目的港*", "required": true, "type": "text", "width": 22, "group": "运输与货物", "hint": "与提单一致，例如 SYDNEY,AUSTRALIA、FREMANTLE,AUSTRALIA。" },
-    { "key": "bl_final_destination", "label": "最终目的地（留空=目的港）", "required": false, "type": "text", "width": 24, "group": "运输与货物", "hint": "提单 Final destination；留空时自动使用目的港。" },
-    { "key": "vessel_voyage", "label": "船名航次*", "required": true, "type": "text", "width": 28, "group": "运输与货物" },
-    { "key": "marks", "label": "唛头（默认 N/M）", "required": false, "type": "text", "width": 16, "group": "运输与货物", "hint": "留空时自动使用 N/M。" },
-    { "key": "goods_description", "label": "品名*", "required": true, "type": "text", "width": 34, "group": "运输与货物" },
-    { "key": "package_qty", "label": "包装数量*", "required": true, "type": "text", "width": 15, "group": "运输与货物", "hint": "例如 62 CTNS、1PKG、3 PACKS，建议带包装单位。" },
-    { "key": "gross_weight", "label": "毛重*", "required": true, "type": "text", "width": 14, "group": "运输与货物", "hint": "例如 2244 KGS 或 2244KGS。" },
-    { "key": "net_weight", "label": "净重（选填）", "required": false, "type": "text", "width": 14, "group": "运输与货物", "hint": "装箱单 N.W 列；如参考样例没有净重可留空。" },
-    { "key": "volume", "label": "体积*", "required": true, "type": "text", "width": 14, "group": "运输与货物", "hint": "例如 22 CBM。" },
-    { "key": "currency", "label": "币种*", "required": true, "type": "select", "options": ["USD", "CNY", "GBP", "EUR", "AUD", "HKD", "NZD", "CAD", "SGD", "JPY"], "width": 11, "group": "金额" },
-    { "key": "business_amount", "label": "合同/发票金额*", "required": true, "type": "number", "width": 17, "group": "金额", "hint": "合同总价与发票金额；使用纯数字，不要带币种符号。" },
-    { "key": "received_amount", "label": "实际到账金额*", "required": true, "type": "number", "width": 17, "group": "金额", "hint": "承诺书与款项性质确认书使用；如与发票金额不同请如实填写。" },
-    { "key": "confirmation_counterparty", "label": "确认书相对方（留空=客户名称）", "required": false, "type": "text", "width": 30, "group": "确认书", "hint": "款项性质确认书中“我司与…签订了合同”的相对方；如与买方不同请填写。" },
-    { "key": "confirm_check", "label": "确认书勾选（默认一致）", "required": false, "type": "select", "options": ["一致", "不一致"], "width": 22, "group": "确认书", "hint": "选择“一致”或“不一致”，对应确认书的勾选项。" },
-    { "key": "confirmation_note", "label": "确认书不一致说明（不一致时必填）", "required": false, "type": "text", "width": 42, "group": "确认书", "hint": "当确认书勾选为“不一致”时必填。" }
+    {
+      "key": "finance_template",
+      "label": "收款抬头*",
+      "required": true,
+      "type": "select",
+      "optionsFrom": "templates",
+      "width": 23,
+      "group": "单据",
+      "hint": "每行实际收款抬头；默认已按本工作表模板预填，改选其他模板时按行内抬头生成。"
+    },
+    {
+      "key": "sales_name",
+      "label": "业务员*",
+      "required": true,
+      "type": "text",
+      "width": 14,
+      "group": "业务员",
+      "hint": "用于按业务员筛选、分组与批量导出 ZIP。"
+    },
+    {
+      "key": "sales_name_en",
+      "label": "业务员英文名（留空自动）",
+      "required": false,
+      "type": "text",
+      "width": 20,
+      "group": "业务员",
+      "hint": "用于发票 ATTN；留空时自动使用业务员姓名。"
+    },
+    {
+      "key": "sales_phone",
+      "label": "业务员电话*",
+      "required": true,
+      "type": "text",
+      "width": 18,
+      "group": "业务员"
+    },
+    {
+      "key": "sales_id_no",
+      "label": "业务员身份证号*",
+      "required": true,
+      "type": "text",
+      "width": 22,
+      "group": "业务员"
+    },
+    {
+      "key": "contract_no",
+      "label": "合同号*",
+      "required": true,
+      "type": "text",
+      "width": 23,
+      "group": "单据",
+      "hint": "同一笔款对应多个单号时，只填写金额最大的那个单号作为确认单号，并在交给财务时说明各单号对应金额。"
+    },
+    {
+      "key": "invoice_no",
+      "label": "发票号（留空自动）",
+      "required": false,
+      "type": "text",
+      "width": 23,
+      "group": "单据",
+      "hint": "留空时自动使用合同号。"
+    },
+    {
+      "key": "bl_no",
+      "label": "提单号（留空自动）",
+      "required": false,
+      "type": "text",
+      "width": 23,
+      "group": "单据",
+      "hint": "留空时自动使用合同号。"
+    },
+    {
+      "key": "contract_date",
+      "label": "合同日期*",
+      "required": true,
+      "type": "date",
+      "width": 13,
+      "group": "单据"
+    },
+    {
+      "key": "invoice_date",
+      "label": "发票日期*",
+      "required": true,
+      "type": "date",
+      "width": 13,
+      "group": "单据"
+    },
+    {
+      "key": "shipment_date",
+      "label": "开船日期*",
+      "required": true,
+      "type": "date",
+      "width": 13,
+      "group": "单据"
+    },
+    {
+      "key": "bill_issue_date",
+      "label": "提单签发日期*",
+      "required": true,
+      "type": "date",
+      "width": 15,
+      "group": "单据"
+    },
+    {
+      "key": "payment_date",
+      "label": "收款日期（首笔，自动）",
+      "required": false,
+      "type": "date",
+      "width": 13,
+      "group": "单据",
+      "hint": "第 1 笔收款日期；其余在《收款明细》。承诺书签字日期为上传当天，不使用此列。",
+      "hidden": true
+    },
+    {
+      "key": "issue_date",
+      "label": "确认书出具日期*",
+      "required": true,
+      "type": "date",
+      "width": 13,
+      "group": "单据",
+      "hint": "款项性质确认书落款日期。承诺书日期由系统使用上传当天，不读取此列。"
+    },
+    {
+      "key": "buyer_name",
+      "label": "客户名称*",
+      "required": true,
+      "type": "text",
+      "width": 30,
+      "group": "客户",
+      "hint": "英文名称与合同、发票、提单一致（个人填姓名）。"
+    },
+    {
+      "key": "buyer_is_person",
+      "label": "客户类型*",
+      "required": true,
+      "type": "select",
+      "options": [
+        "公司",
+        "个人"
+      ],
+      "width": 12,
+      "group": "客户",
+      "hint": "公司客户：承诺书包含负责人签字条款；个人客户：不包含该条款。"
+    },
+    {
+      "key": "buyer_address",
+      "label": "客户地址*",
+      "required": true,
+      "type": "text",
+      "width": 36,
+      "group": "客户"
+    },
+    {
+      "key": "buyer_phone",
+      "label": "客户电话*",
+      "required": true,
+      "type": "text",
+      "width": 18,
+      "group": "客户"
+    },
+    {
+      "key": "responsible_person",
+      "label": "负责人（发票 ATTN / 承诺书）",
+      "required": false,
+      "type": "text",
+      "width": 18,
+      "group": "客户",
+      "hint": "客户方负责人；发票 ATTN、承诺书负责人和签字人均使用此值。留空时自动用客户付款名称。"
+    },
+    {
+      "key": "payer_name",
+      "label": "付款人名称（留空=客户付款名称）",
+      "required": false,
+      "type": "text",
+      "width": 28,
+      "group": "客户",
+      "hint": "款项性质确认书中的汇款人，取银行水单上的付款人；留空时使用客户付款名称。不要填发票 ATTN。"
+    },
+    {
+      "key": "transport_mode",
+      "label": "运输方式*",
+      "required": true,
+      "type": "select",
+      "options": [
+        "海运",
+        "空运"
+      ],
+      "width": 13,
+      "group": "运输与货物",
+      "hint": "决定人民币收款说明的国际收支编码：海运 222011 / 空运 222021。旧版 Excel 未填此列时默认按海运处理。"
+    },
+    {
+      "key": "pol",
+      "label": "装运港*",
+      "required": true,
+      "type": "text",
+      "width": 18,
+      "group": "运输与货物",
+      "hint": "与提单、装箱单一致，例如 YANTIAN,CHINA、SHEKOU,CHINA。"
+    },
+    {
+      "key": "pod",
+      "label": "目的港*",
+      "required": true,
+      "type": "text",
+      "width": 22,
+      "group": "运输与货物",
+      "hint": "与提单一致，例如 SYDNEY,AUSTRALIA、FREMANTLE,AUSTRALIA。"
+    },
+    {
+      "key": "bl_final_destination",
+      "label": "最终目的地（留空=目的港）",
+      "required": false,
+      "type": "text",
+      "width": 24,
+      "group": "运输与货物",
+      "hint": "提单 Final destination；留空时自动使用目的港。"
+    },
+    {
+      "key": "vessel_voyage",
+      "label": "船名航次*",
+      "required": true,
+      "type": "text",
+      "width": 28,
+      "group": "运输与货物"
+    },
+    {
+      "key": "marks",
+      "label": "唛头（默认 N/M）",
+      "required": false,
+      "type": "text",
+      "width": 16,
+      "group": "运输与货物",
+      "hint": "留空时自动使用 N/M。"
+    },
+    {
+      "key": "goods_description",
+      "label": "品名*",
+      "required": true,
+      "type": "text",
+      "width": 34,
+      "group": "运输与货物"
+    },
+    {
+      "key": "package_qty",
+      "label": "包装数量*",
+      "required": true,
+      "type": "text",
+      "width": 15,
+      "group": "运输与货物",
+      "hint": "例如 62 CTNS、1PKG、3 PACKS，建议带包装单位。"
+    },
+    {
+      "key": "gross_weight",
+      "label": "毛重*",
+      "required": true,
+      "type": "text",
+      "width": 14,
+      "group": "运输与货物",
+      "hint": "例如 2244 KGS 或 2244KGS。"
+    },
+    {
+      "key": "volume",
+      "label": "体积*",
+      "required": true,
+      "type": "text",
+      "width": 14,
+      "group": "运输与货物",
+      "hint": "例如 22 CBM。"
+    },
+    {
+      "key": "currency",
+      "label": "币种*",
+      "required": true,
+      "type": "select",
+      "options": [
+        "USD",
+        "CNY",
+        "GBP",
+        "EUR",
+        "AUD",
+        "HKD",
+        "NZD",
+        "CAD",
+        "SGD",
+        "JPY"
+      ],
+      "width": 11,
+      "group": "金额"
+    },
+    {
+      "key": "received_amount",
+      "label": "到账金额（不含手续费，自动）",
+      "required": false,
+      "type": "number",
+      "width": 17,
+      "group": "金额",
+      "hint": "所有收款金额（银行水单实际入账、不含手续费）合计；由收款明细自动汇总。",
+      "hidden": true
+    },
+    {
+      "key": "confirmation_counterparty",
+      "label": "确认书相对方（留空=客户名称）",
+      "required": false,
+      "type": "text",
+      "width": 30,
+      "group": "确认书",
+      "hint": "款项性质确认书中“我司与…签订了合同”的相对方；如与买方不同请填写。"
+    },
+    {
+      "key": "confirm_check",
+      "label": "确认书勾选（默认一致）",
+      "required": false,
+      "type": "select",
+      "options": [
+        "一致",
+        "不一致"
+      ],
+      "width": 22,
+      "group": "确认书",
+      "hint": "选择“一致”或“不一致”，对应确认书的勾选项。"
+    },
+    {
+      "key": "confirmation_note",
+      "label": "确认书不一致说明（不一致时必填）",
+      "required": false,
+      "type": "text",
+      "width": 42,
+      "group": "确认书",
+      "hint": "当确认书勾选为“不一致”时必填。"
+    },
+    {
+      "key": "register_date",
+      "label": "登记日期",
+      "required": false,
+      "type": "date",
+      "width": 13,
+      "group": "单据",
+      "hint": "业务登记日期，选填；不进入单证正文。"
+    },
+    {
+      "key": "country",
+      "label": "国家（银行水单为准）*",
+      "required": true,
+      "type": "select",
+      "options": [
+        "美国",
+        "澳大利亚",
+        "加拿大",
+        "英国",
+        "新西兰",
+        "德国",
+        "法国",
+        "日本",
+        "韩国",
+        "新加坡",
+        "马来西亚",
+        "中国香港",
+        "中国台湾"
+      ],
+      "width": 18,
+      "group": "客户",
+      "hint": "可填中文国名、英文名或国家代码，系统会自动换算合同/确认书所需的中英文国家和目的地代码。"
+    },
+    {
+      "key": "channel_name",
+      "label": "渠道名称（预报）",
+      "required": false,
+      "type": "text",
+      "width": 16,
+      "group": "运输与货物",
+      "hint": "物流渠道名称（选填，仅用于业务跟踪；不进入银行单证正文）。"
+    },
+    {
+      "key": "channel_freight_estimate",
+      "label": "渠道发生运费（预估）",
+      "required": false,
+      "type": "number",
+      "width": 18,
+      "group": "运输与货物",
+      "hint": "渠道预估运费（选填，仅用于业务跟踪；不进入银行单证正文）。"
+    },
+    {
+      "key": "first_payment_fee",
+      "label": "手续费（第1笔）",
+      "required": false,
+      "type": "number",
+      "width": 14,
+      "group": "金额",
+      "hidden": true,
+      "hint": "第1笔收款的手续费；合同/承诺书金额=收款金额+手续费，发票/确认书金额=收款金额。"
+    },
+    {
+      "key": "goods_description_en",
+      "label": "英文品名（合同/发票用；品名含中文时必填）",
+      "required": false,
+      "type": "text",
+      "width": 30,
+      "group": "运输与货物",
+      "hint": "合同明细、发票、提单、装箱单使用英文品名。若“货品名称”已填英文可留空；若含中文，必须在此填英文。"
+    }
   ],
   "country_map": [
-    { "cn": "美国", "en": "American", "code": "USA" },
-    { "cn": "澳大利亚", "en": "Australia", "code": "AUS" },
-    { "cn": "加拿大", "en": "Canadian", "code": "CAN" },
-    { "cn": "英国", "en": "British", "code": "GBR" },
-    { "cn": "新西兰", "en": "New Zealand", "code": "NZL" },
-    { "cn": "德国", "en": "German", "code": "DEU" },
-    { "cn": "法国", "en": "French", "code": "FRA" },
-    { "cn": "日本", "en": "Japanese", "code": "JPN" },
-    { "cn": "韩国", "en": "Korean", "code": "KOR" },
-    { "cn": "新加坡", "en": "Singaporean", "code": "SGP" },
-    { "cn": "马来西亚", "en": "Malaysian", "code": "MYS" },
-    { "cn": "中国香港", "en": "Hong Kong", "code": "HKG" },
-    { "cn": "中国台湾", "en": "Taiwan", "code": "TWN" }
-  ]
+    {
+      "cn": "美国",
+      "en": "American",
+      "code": "USA",
+      "aliases": [
+        "USA",
+        "US",
+        "United States",
+        "America",
+        "American"
+      ]
+    },
+    {
+      "cn": "澳大利亚",
+      "en": "Australia",
+      "code": "AUS",
+      "aliases": [
+        "AUS",
+        "AU",
+        "Australia"
+      ]
+    },
+    {
+      "cn": "加拿大",
+      "en": "Canadian",
+      "code": "CAN",
+      "aliases": [
+        "CAN",
+        "CA",
+        "Canada",
+        "Canadian"
+      ]
+    },
+    {
+      "cn": "英国",
+      "en": "British",
+      "code": "GBR",
+      "aliases": [
+        "GBR",
+        "UK",
+        "GB",
+        "United Kingdom",
+        "British"
+      ]
+    },
+    {
+      "cn": "新西兰",
+      "en": "New Zealand",
+      "code": "NZL",
+      "aliases": [
+        "NZL",
+        "NZ",
+        "New Zealand"
+      ]
+    },
+    {
+      "cn": "德国",
+      "en": "German",
+      "code": "DEU",
+      "aliases": [
+        "DEU",
+        "DE",
+        "Germany",
+        "German"
+      ]
+    },
+    {
+      "cn": "法国",
+      "en": "French",
+      "code": "FRA",
+      "aliases": [
+        "FRA",
+        "FR",
+        "France",
+        "French"
+      ]
+    },
+    {
+      "cn": "日本",
+      "en": "Japanese",
+      "code": "JPN",
+      "aliases": [
+        "JPN",
+        "JP",
+        "Japan",
+        "Japanese"
+      ]
+    },
+    {
+      "cn": "韩国",
+      "en": "Korean",
+      "code": "KOR",
+      "aliases": [
+        "KOR",
+        "KR",
+        "Korea",
+        "South Korea",
+        "Korean"
+      ]
+    },
+    {
+      "cn": "新加坡",
+      "en": "Singaporean",
+      "code": "SGP",
+      "aliases": [
+        "SGP",
+        "SG",
+        "Singapore",
+        "Singaporean"
+      ]
+    },
+    {
+      "cn": "马来西亚",
+      "en": "Malaysian",
+      "code": "MYS",
+      "aliases": [
+        "MYS",
+        "MY",
+        "Malaysia",
+        "Malaysian"
+      ]
+    },
+    {
+      "cn": "中国香港",
+      "en": "Hong Kong",
+      "code": "HKG",
+      "aliases": [
+        "HKG",
+        "HK",
+        "Hong Kong",
+        "香港"
+      ]
+    },
+    {
+      "cn": "中国台湾",
+      "en": "Taiwan",
+      "code": "TWN",
+      "aliases": [
+        "TWN",
+        "TW",
+        "Taiwan",
+        "台湾"
+      ]
+    }
+  ],
+  "excel_columns": [
+    {
+      "key": "register_date",
+      "label": "登记日期",
+      "required": false,
+      "section": "reference"
+    },
+    {
+      "key": "sales_name",
+      "label": "姓名（业务）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "contract_no",
+      "label": "合同订单号*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "buyer_name",
+      "label": "客户付款名称（银行水单为准）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "buyer_address",
+      "label": "客户付款地址（银行水单为准）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "country",
+      "label": "国家（银行水单为准）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "buyer_phone",
+      "label": "电话*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "received_amount",
+      "label": "收款金额（银行水单为准）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "currency",
+      "label": "币种*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "payment_date",
+      "label": "收款日期（银行水单为准）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "responsible_person",
+      "label": "负责人（发票 ATTN）",
+      "required": false,
+      "section": "reference"
+    },
+    {
+      "key": "transport_mode",
+      "label": "海运/空运*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "channel_name",
+      "label": "渠道名称（预报）",
+      "required": false,
+      "section": "reference"
+    },
+    {
+      "key": "channel_freight_estimate",
+      "label": "渠道发生运费（预估）",
+      "required": false,
+      "section": "reference"
+    },
+    {
+      "key": "goods_description",
+      "label": "货品名称*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "package_qty",
+      "label": "数量*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "gross_weight",
+      "label": "毛重（kg）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "volume",
+      "label": "体积（CBM）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "vessel_voyage",
+      "label": "船名船次（海运）/航班航次（空运）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "pol",
+      "label": "装货港口（国内）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "pod",
+      "label": "卸货港口（国外）*",
+      "required": true,
+      "section": "reference"
+    },
+    {
+      "key": "finance_template",
+      "label": "收款抬头*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "sales_name_en",
+      "label": "业务员英文名（留空自动）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "sales_phone",
+      "label": "业务员电话*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "sales_id_no",
+      "label": "业务员身份证号*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "contract_date",
+      "label": "合同日期*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "invoice_date",
+      "label": "发票日期*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "shipment_date",
+      "label": "开船日期*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "bill_issue_date",
+      "label": "提单签发日期*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "issue_date",
+      "label": "确认书出具日期*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "invoice_no",
+      "label": "发票号（留空自动）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "bl_no",
+      "label": "提单号（留空自动）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "buyer_is_person",
+      "label": "客户类型*",
+      "required": true,
+      "section": "supplement"
+    },
+    {
+      "key": "goods_description_en",
+      "label": "英文品名（品名含中文时必填）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "first_payment_fee",
+      "label": "手续费（第1笔，选填）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "bl_final_destination",
+      "label": "最终目的地（留空=目的港）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "marks",
+      "label": "唛头（默认 N/M）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "confirmation_counterparty",
+      "label": "确认书相对方（留空=客户名称）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "confirm_check",
+      "label": "确认书勾选（默认一致）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "confirmation_note",
+      "label": "确认书不一致说明（不一致时必填）",
+      "required": false,
+      "section": "supplement"
+    },
+    {
+      "key": "payer_name",
+      "label": "付款人名称（留空=客户付款名称）",
+      "required": false,
+      "section": "supplement"
+    }
+  ],
+  "payment_sheet": {
+    "name": "收款明细",
+    "note": "同一合同第 2 笔及以后收款填在这里（每行一笔）；第 1 笔填在主表 H 列金额 / J 列日期 + 首笔手续费列。金额为银行水单实际入账（不含手续费），手续费另填一列；第 1 笔不要在本表重复填。",
+    "columns": [
+      {
+        "key": "contract_no",
+        "label": "合同订单号*",
+        "required": true,
+        "type": "text"
+      },
+      {
+        "key": "payment_date",
+        "label": "第2笔及以后收款日期*",
+        "required": true,
+        "type": "date"
+      },
+      {
+        "key": "received_amount",
+        "label": "第2笔及以后收款金额*",
+        "required": true,
+        "type": "number"
+      },
+      {
+        "key": "first_payment_fee",
+        "label": "手续费（选填；含手续费=收款金额+手续费）",
+        "required": false,
+        "type": "number"
+      }
+    ]
+  }
 }

@@ -8,7 +8,7 @@ import {
   buildContext, validateContextIdentity, fmtNum,
 } from './context.js';
 import {
-  TEMPLATE_BY_CODE, DOCUMENTS, csvSafeName, cleanDirName,
+  TEMPLATE_BY_CODE, DOCUMENTS, csvSafeName, cleanDirName, documentsForOrder, isCnyCurrency,
 } from './schema.js';
 import { assetPath, loadTemplateAssets } from './assets.js';
 
@@ -176,28 +176,53 @@ function emptyParagraph() {
   return new Paragraph({ spacing: { after: 0 }, children: [bodyRun('')] });
 }
 
+function paymentPhrase(paymentEntries, amountKey = 'gross_text') {
+  if (!paymentEntries.length) return '';
+  const parts = paymentEntries.map((p) => `于${p.date_cn}付的一笔款项${p[amountKey]}`);
+  if (parts.length === 1) return parts[0];
+  return parts.slice(0, -1).join('、') + '和' + parts[parts.length - 1];
+}
+
 function letterChildren(docType, ctx) {
   const children = [];
+  const payments = ctx.payment_entries || [];
+  const multiple = payments.length > 1;
   if (docType === 'commitment') {
     children.push(titleParagraph('承诺书'));
-    const currencyAmount = `${ctx.currency}${ctx.received_amount}`;
-    children.push(bodyParagraph(`${ctx.seller_name_cn}收到${ctx.buyer_name}于${ctx.payment_date_cn}付的一笔款项${currencyAmount}，是一笔货物出口海运运输款项。`));
+    // Contract / commitment use 含手续费金额 = net received + fee.
+    const totalClause = multiple ? `，合计${ctx.payment_gross_text}` : '';
+    // The whole letter body is ONE paragraph (not split into separate paragraphs).
+    let body = `${ctx.seller_name_cn}收到${ctx.buyer_name}${paymentPhrase(payments, 'gross_text')}${totalClause}，是一笔货物出口海运运输款项。`;
     if (ctx.buyer_is_person_text === '公司') {
-      children.push(bodyParagraph(`因${ctx.buyer_name}没有公章，特由该公司负责人${ctx.responsible_person}签字，签字后该合同具有法律效力。我司保证此笔交易的真实性。`));
+      // Generic wording: do not print the paying company name in this clause.
+      body += `因付款公司没有公章，特由该公司负责人${ctx.responsible_person}签字，签字后该合同具有法律效力。我司保证此笔交易的真实性。`;
     } else {
-      children.push(bodyParagraph('我司保证此笔交易的真实性。'));
+      body += '我司保证此笔交易的真实性。';
     }
-    children.push(bodyParagraph(`如后续因此笔交易而给${ctx.commitment_recipient}带来的任何纠纷，皆由我司及业务员${ctx.sales_name}（身份证号码${ctx.sales_id_no}）共同承担。谢谢！`));
+    body += `如后续因此笔交易而给${ctx.commitment_recipient}带来的任何纠纷，皆由我司及业务员${ctx.sales_name}（身份证号码${ctx.sales_id_no}）共同承担。谢谢！`;
+    children.push(bodyParagraph(body));
     children.push(emptyParagraph(), emptyParagraph());
     children.push(signParagraph(ctx.seller_name_cn));
-    children.push(signParagraph(ctx.issue_date_cn));
+    // Commitment is dated on the day the workbook is processed/uploaded.
+    children.push(signParagraph(ctx.commitment_date_cn));
   } else {
     children.push(titleParagraph('款项性质确认书'));
     children.push(bodyParagraph(`${ctx.confirm_recipient}：`, { indent: false, after: 160 }));
-    children.push(bodyParagraph(`本公司于 ${ctx.payment_date_ymd_cn} 收到下列款项：`));
-    children.push(bodyParagraph(`币种/金额：${ctx.currency}${ctx.received_amount}`, { indent: false, after: 100 }));
-    children.push(bodyParagraph(`汇款人：${ctx.payer_name}`, { indent: false, after: 160 }));
-    children.push(bodyParagraph(`该笔款项${ctx.currency}${ctx.received_amount}，是一笔货物出口海运运输款项。货物从中国运输到${ctx.country_cn}。我司与${ctx.confirmation_counterparty}签订了合同及开了形式发票金额为${ctx.currency}${ctx.business_amount}。此交易成本费用 元，付了运输代理费共计 元。`));
+    if (multiple) {
+      // Same customer paid several times: show every date and NET (不含手续费) amount.
+      for (let i = 0; i < payments.length; i++) {
+        const p = payments[i];
+        children.push(bodyParagraph(`本公司于 ${p.date_cn_ymd} 收到下列款项：`, { after: 100 }));
+        children.push(bodyParagraph(`币种/金额：${p.amount_text}`, { indent: false, after: 100 }));
+        children.push(bodyParagraph(`汇款人：${ctx.payer_name}`, { indent: false, after: i === payments.length - 1 ? 160 : 140 }));
+      }
+    } else {
+      children.push(bodyParagraph(`本公司于 ${ctx.payment_date_ymd_cn} 收到下列款项：`));
+      children.push(bodyParagraph(`币种/金额：${ctx.net_currency_amount}`, { indent: false, after: 100 }));
+      children.push(bodyParagraph(`汇款人：${ctx.payer_name}`, { indent: false, after: 160 }));
+    }
+    const amountClause = multiple ? `该笔款项合计 ${ctx.net_currency_amount}` : `该笔款项${ctx.net_currency_amount}`;
+    children.push(bodyParagraph(`${amountClause}，是一笔货物出口海运运输款项。货物从中国运输到${ctx.country_cn}。我司与${ctx.confirmation_counterparty}签订了合同及开了形式发票金额为${ctx.net_currency_amount}。此交易成本费用 元，付了运输代理费共计 元。`));
     children.push(bodyParagraph('本公司（本人）确认该笔款项为出口海运费，并确认：'));
     children.push(bodyParagraph(`${ctx.check_yes}该笔资金与本公司经营情况一致`, { indent: false, after: 100 }));
     const note = ctx.check_no === '☑' ? `：${ctx.confirmation_note}` : '';
@@ -242,7 +267,11 @@ export async function buildLetterDocx(docType, ctx) {
 // ---------------------------------------------------------------------------
 export function docFileBaseName(order, ctx, doc, version = 1) {
   const contract = csvSafeName(ctx.contract_no || order.contract_no || 'NO');
-  const amount = `${fmtNum(order.business_amount)}${ctx.currency || order.currency || 'USD'}`;
+  // Contract & commitment are 含手续费; invoice/confirmation (and the remaining
+  // attachments) are 不含手续费.
+  const useGross = doc.code === 'contract' || doc.code === 'commitment';
+  const amountNumber = useGross ? ctx.contract_total : ctx.invoice_amount;
+  const amount = `${amountNumber}${ctx.currency || order.currency || 'USD'}`;
   return `${contract}_${doc.fileLabel}_${amount}_v${version || 1}`;
 }
 
@@ -253,7 +282,6 @@ export function docFileName(order, ctx, doc) {
 function mimeFor(ext) {
   if (ext === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   if (ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  if (ext === 'pdf') return 'application/pdf';
   return 'application/octet-stream';
 }
 
@@ -262,6 +290,9 @@ export async function generateDocument(order, docType, { loader, assets = null, 
   if (!tpl) throw new DocumentGenerationError('收款抬头未识别，无法生成单证');
   const doc = DOCUMENTS.find((d) => d.code === docType);
   if (!doc) throw new DocumentGenerationError(`未知单证类型：${docType}`);
+  if (doc.condition === 'cny' && !isCnyCurrency(order.currency)) {
+    throw new DocumentGenerationError('该单不是人民币收款，不需要生成《跨境业务人民币结算收款说明》');
+  }
   const ctx = buildContext(order);
   if (!ctx) throw new DocumentGenerationError('无法构建单证数据上下文');
   const identityIssues = validateContextIdentity(ctx);
@@ -278,7 +309,7 @@ export async function generateDocument(order, docType, { loader, assets = null, 
   if (doc.code === 'invoice' || doc.code === 'bill_of_lading') {
     const r = await fillXlsxTemplate(assetsMap[doc.code], ctx, doc.code);
     buffer = r.buffer;
-  } else if (doc.code === 'contract' || doc.code === 'packing_list') {
+  } else if (doc.code === 'contract' || doc.code === 'packing_list' || doc.code === 'cny_statement') {
     const r = await fillDocxTemplate(assetsMap[doc.code], ctx);
     buffer = r.buffer;
   } else {
@@ -305,7 +336,7 @@ export async function generateAllDocuments(order, { loader, assets = null, versi
   let assetsMap = assets;
   if (!assetsMap) assetsMap = await loadTemplateAssets(order.templateCode, loader);
   const out = [];
-  for (const doc of DOCUMENTS) {
+  for (const doc of documentsForOrder(order)) {
     out.push(await generateDocument(order, doc.code, { loader, assets: assetsMap, version }));
   }
   return out;
@@ -336,14 +367,14 @@ export function docInfoText(order) {
     `开船日期：${ctx.shipment_date}`,
     `提单签发日期：${ctx.bill_issue_date}`,
     `付款日期：${ctx.payment_date}`,
-    `出具日期：${ctx.issue_date}`,
+    `确认书出具日期：${ctx.issue_date}`,
+    `承诺书日期（上传当天）：${ctx.commitment_date}`,
     '',
     `客户：${ctx.buyer_name}`,
     `客户类型：${ctx.buyer_is_person_text}`,
     `客户地址：${ctx.buyer_address}`,
     `客户电话：${ctx.buyer_phone}`,
-    `客户联系人：${ctx.buyer_contact}`,
-    `负责人/签字人：${ctx.responsible_person}`,
+    `发票 ATTN / 负责人：${ctx.responsible_person}`,
     `付款人：${ctx.payer_name}`,
     `客户国家：${ctx.country_cn} / ${ctx.country_en} / ${ctx.destination_label}`,
     '',
@@ -355,12 +386,14 @@ export function docInfoText(order) {
     `品名：${ctx.goods_description}`,
     `包装数量：${ctx.package_qty}`,
     `毛重：${ctx.gross_weight}`,
-    `净重：${ctx.net_weight || '（空）'}`,
+    `净重：${ctx.net_weight || '（箱单留空）'}`,
     `体积：${ctx.volume}`,
     '',
     `币种：${ctx.currency}`,
-    `合同/发票金额：${ctx.business_amount}`,
-    `实际到账金额：${ctx.received_amount}`,
+    `不含手续费金额（发票、确认书）：${ctx.invoice_amount}`,
+    `手续费：${ctx.payment_fee_total}`,
+    `含手续费金额（合同、承诺书）：${ctx.contract_total}`,
+    `实际到账金额（不含手续费）：${ctx.received_amount}`,
     `确认书相对方：${ctx.confirmation_counterparty}`,
     `确认书勾选：${ctx.confirm_consistent ? '一致' : '不一致'}`,
     ctx.confirm_consistent ? '' : `确认书不一致说明：${ctx.confirmation_note}`,
@@ -370,6 +403,15 @@ export function docInfoText(order) {
     `业务员身份证号：${ctx.sales_id_no}`,
     `承诺书收文对象：${ctx.commitment_recipient}`,
     `确认书收文对象：${ctx.confirm_recipient}`,
+    ...(ctx.payment_count > 1
+      ? ['', `收款明细（共 ${ctx.payment_count} 笔，按日期逐笔列示）：`,
+        ...ctx.payment_entries.map((p, i) => `第 ${i + 1} 笔：${p.date}  不含手续费 ${p.amount_text}  手续费 ${fmtNum(p.fee)}`)]
+      : []),
+    ...(isCnyCurrency(ctx.currency)
+      ? ['', '人民币收款补充单证：跨境业务人民币结算收款说明',
+        `运输方式：${ctx.transport_mode}（国际收支编码 ${ctx.cny_bop_code}）`,
+        ...(ctx.cny_remark ? [`收款备注：${ctx.cny_remark}`] : [])]
+      : []),
   ];
   return lines.filter((l) => l !== undefined).join('\r\n') + '\r\n';
 }

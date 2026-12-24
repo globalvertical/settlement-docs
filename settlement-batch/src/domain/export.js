@@ -2,8 +2,9 @@ import JSZip from 'jszip';
 import {
   generateAllDocuments, docInfoText, orderFolderName, DocumentGenerationError,
 } from './documents.js';
-import { cleanDirName, csvSafeName, DOCUMENTS, TEMPLATE_BY_CODE } from './schema.js';
+import { cleanDirName, csvSafeName, TEMPLATE_BY_CODE } from './schema.js';
 import { loadTemplateAssets } from './assets.js';
+import { buildContext } from './context.js';
 
 function stamp(value) {
   const d = value ? new Date(value) : new Date();
@@ -40,11 +41,11 @@ function makeZipName(orders, { mode }) {
 }
 
 /**
- * Generate the six documents for one order and add them to a ZipObject.
- * PDFs, when requested, are produced separately by the browser PDF renderer
- * and passed in via `pdfMap` (docType -> Uint8Array).
+ * Generate all applicable documents for one order (six, plus the CNY statement
+ * when the receipt currency is CNY) and add them to a ZipObject.
+ * Only the original Word / Excel formats are included — never PDF.
  */
-export async function addOrderToZip(zip, order, prefix, { loader, assets, pdfMap = null, onProgress = null } = {}) {
+export async function addOrderToZip(zip, order, prefix, { loader, assets, onProgress = null } = {}) {
   const docs = await generateAllDocuments(order, { loader, assets });
   const folder = prefix ? `${prefix}/` : '';
   const fileNames = [];
@@ -52,17 +53,6 @@ export async function addOrderToZip(zip, order, prefix, { loader, assets, pdfMap
     const path = `${folder}${d.fileName}`;
     zip.file(path, d.buffer, { binary: true, date: new Date() });
     fileNames.push(d.fileName);
-  }
-  if (pdfMap) {
-    for (const doc of DOCUMENTS) {
-      const pdf = pdfMap[doc.code];
-      if (!pdf) continue;
-      const pdfName = doc.fileName.replace(/\.[^.]+$/, '.pdf');
-      // PDF filename uses the same base but PDF extension; the doc name helper
-      // is regenerated here by replacing the extension of the Office file name.
-      const base = fileNames[doc.code ? DOCUMENTS.indexOf(doc) : 0]?.replace(/\.[^.]+$/, '') || pdfName.replace(/\.pdf$/, '');
-      zip.file(`${folder}PDF/${base}.pdf`, pdf, { binary: true, date: new Date() });
-    }
   }
   zip.file(`${folder}单证信息.txt`, `\uFEFF${docInfoText(order)}`, { binary: false, date: new Date() });
   return fileNames;
@@ -78,7 +68,7 @@ export async function generateOrderArtifacts(order, { loader, assets = null } = 
  * - single: files at ZIP root
  * - batch: one folder per salesperson, one subfolder per order
  */
-export async function buildZip(orders, { loader, mode = null, onProgress = null, pdfMapByOrder = null } = {}) {
+export async function buildZip(orders, { loader, mode = null, onProgress = null } = {}) {
   const list = orders.filter(Boolean);
   if (!list.length) throw new DocumentGenerationError('没有可导出的单号');
   const invalid = list.filter((o) => o.issues?.length);
@@ -109,8 +99,7 @@ export async function buildZip(orders, { loader, mode = null, onProgress = null,
       prefix = `${cleanDirName(sFolder) || '未填业务员'}/${folder}`;
     }
     if (onProgress) onProgress({ phase: 'order-start', index: processed, total, order });
-    const pdfMap = pdfMapByOrder?.[order.id] || null;
-    const files = await addOrderToZip(zip, order, prefix, { loader, assets, pdfMap, onProgress });
+    const files = await addOrderToZip(zip, order, prefix, { loader, assets, onProgress });
     manifest.push({ order, files });
     processed++;
     if (onProgress) onProgress({ phase: 'order-done', index: processed, total, order });
@@ -125,10 +114,16 @@ export async function buildZip(orders, { loader, mode = null, onProgress = null,
       `单号总数：${list.length}`,
       `业务员：${Object.entries(salesCounts).map(([s, n]) => `${s}（${n}单）`).join('、')}`,
       '',
-      '目录结构：业务员 / 合同号_客户名称 / 六份单证 + 单证信息.txt',
+      '目录结构：业务员 / 合同号_客户名称 / 六份单证（人民币收款另加《跨境业务人民币结算收款说明》）+ 单证信息.txt',
       '',
       '单号明细：',
-      ...list.map((o, i) => `${String(i + 1).padStart(3, '0')}  ${salesFolder(o)}  ${o.contract_no}  ${o.buyer_name}  ${o.finance_template}  ${o.currency}${o.business_amount}`),
+      ...list.map((o, i) => {
+        const ctx = buildContext(o);
+        const base = `${String(i + 1).padStart(3, '0')}  ${salesFolder(o)}  ${o.contract_no}  ${o.buyer_name}  ${o.finance_template}`;
+        return ctx
+          ? `${base}  不含手续费 ${ctx.currency}${ctx.invoice_amount}  手续费 ${ctx.currency}${ctx.payment_fee_total}  含手续费 ${ctx.currency}${ctx.contract_total}`
+          : base;
+      }),
       '',
     ];
     zip.file('导出清单.txt', `\uFEFF${lines.join('\r\n')}`, { binary: false });

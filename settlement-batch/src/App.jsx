@@ -3,18 +3,19 @@ import {
   AlertCircle, AlertTriangle, ArrowRight, BadgeCheck, Building2, Check, CheckCircle2,
   ChevronRight, CircleAlert, ClipboardCheck, Download, Eye, FileSpreadsheet, FileText,
   Files, FolderArchive, Info, Landmark, Layers, Loader2, LockKeyhole, Package,
-  Pencil, RefreshCw, RotateCcw, Save, ScrollText, Search, ShieldCheck, Ship,
-  Sparkles, UploadCloud, UserRound, Users, X, ZoomIn, ZoomOut,
+  Pencil, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, ShieldCheck, Ship,
+  Sparkles, Trash2, UploadCloud, UserRound, Users, X, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import {
   CFG, FIELDS, FIELD_BY_KEY, TEMPLATES, TEMPLATE_BY_CODE, DOCUMENTS, REQUIRED_FIELDS,
-  resolveTemplate, cleanDirName,
+  resolveTemplate, cleanDirName, documentsForOrder, isCnyCurrency,
 } from './domain/schema.js';
 import { parseWorkbook } from './domain/parser.js';
 import {
-  validateOrder, applyOrderDefaults, stripForOriginal,
+  validateOrder, applyOrderDefaults, stripForOriginal, normalizePayments, recalcPaymentFields,
+  resolveCountryValue,
 } from './domain/normalize.js';
-import { buildContext, fmtNum } from './domain/context.js';
+import { buildContext, fmtNum, localISODate } from './domain/context.js';
 import { buildZip, groupBySales } from './domain/export.js';
 import { browserAssetLoader } from './domain/assets.js';
 import { docFileName } from './domain/documents.js';
@@ -28,16 +29,19 @@ const DOC_ICONS = {
   confirmation: ClipboardCheck,
   bill_of_lading: Ship,
   packing_list: Package,
+  cny_statement: Landmark,
 };
-const GROUP_ORDER = ['单据', '业务员', '客户', '运输与货物', '金额', '确认书'];
+const GROUP_ORDER = ['单据', '收款明细', '业务员', '客户', '运输与货物', '金额', '确认书'];
 const GROUP_HINTS = {
   单据: '编号、日期与收款抬头',
+  收款明细: '同一客户多笔款逐笔列出，合计自动生成',
   业务员: '用于按人批量导出',
   客户: '买方与付款方',
   运输与货物: '提单、装箱单口径',
-  金额: '合同/发票与到账金额',
+  金额: '币种（合同/发票金额由收款和手续费自动汇总）',
   确认书: '款项性质确认书',
 };
+const HIDDEN_WEB_FIELDS = new Set(['payment_date', 'received_amount', 'first_payment_fee']);
 
 function computeStats(orders) {
   return {
@@ -59,9 +63,29 @@ function hydrateBatch(raw) {
     if (!Array.isArray(o.warnings)) o.warnings = [];
     if (!o.templateCode) o.templateCode = resolveTemplate(o.finance_template)?.code || '';
     if (!o.version) o.version = 1;
+    // Backward migration from v1.0/v1.1 (single payment, no country field).
+    if (!Array.isArray(o.payments) || !o.payments.length) {
+      o.payments = (o.payment_date || o.received_amount)
+        ? normalizePayments([{ date: o.payment_date || '', amount: o.received_amount ?? '' }])
+        : normalizePayments(o.payments || []);
+    } else {
+      o.payments = normalizePayments(o.payments);
+    }
+    recalcPaymentFields(o);
+    if (!o.country) {
+      const c = resolveCountryValue(o.country_cn || o.country || o.destination_label || o.country_en);
+      o.country = c.value || '';
+    }
+    if (!o.transport_mode) o.transport_mode = '海运';
+    if (!o.process_date) {
+      const fromUpload = raw.uploadedAt ? localISODate(new Date(raw.uploadedAt)) : '';
+      o.process_date = fromUpload || localISODate();
+    }
+    Object.assign(o, applyOrderDefaults(o));
     if (!o.originally) o.originally = stripForOriginal(o);
   }
   raw.orders.forEach((o) => validateOrder(o, raw.orders));
+  if (!Array.isArray(raw.parseWarnings)) raw.parseWarnings = [];
   raw.stats = computeStats(raw.orders);
   return raw;
 }
@@ -83,10 +107,30 @@ function fmtDateTime(iso) {
   return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
+function currencyLabel(currency = 'USD') {
+  return isCnyCurrency(currency) ? 'RMB' : currency;
+}
+
 function fmtMoney(n, currency = 'USD') {
   const v = Number(n);
-  if (!Number.isFinite(v)) return `${currency} —`;
-  return `${currency} ${v.toLocaleString('en-US', { maximumFractionDigits: 6 })}`;
+  const cur = currencyLabel(currency);
+  if (!Number.isFinite(v)) return `${cur} —`;
+  return `${cur} ${v.toLocaleString('en-US', { maximumFractionDigits: 6 })}`;
+}
+
+/** Amounts derived from receipts: net (不含手续费), fee, gross (含手续费). */
+function orderAmounts(order) {
+  let net = 0;
+  let fee = 0;
+  for (const p of Array.isArray(order.payments) ? order.payments : []) {
+    const n = Number(p.amount);
+    const f = Number(p.fee || 0);
+    if (Number.isFinite(n)) net += n;
+    if (Number.isFinite(f)) fee += f;
+  }
+  net = Math.round(net * 1_000_000) / 1_000_000;
+  fee = Math.round(fee * 1_000_000) / 1_000_000;
+  return { net, fee, gross: Math.round((net + fee) * 1_000_000) / 1_000_000 };
 }
 
 function fmtDate(value) {
@@ -108,7 +152,11 @@ function downloadBytes(bytes, fileName, mime) {
 function downloadTemplate(kind = 'template') {
   const a = document.createElement('a');
   a.href = `./${kind}.xlsx`;
-  a.download = kind === 'example' ? '结汇资料业务信息表_填写示例.xlsx' : '结汇资料业务信息表_模板.xlsx';
+  a.download = kind === 'example'
+    ? '结汇资料业务信息表_填写示例.xlsx'
+    : kind === 'example-cny'
+      ? '结汇资料业务信息表_人民币多笔收款示例.xlsx'
+      : '结汇资料业务信息表_模板.xlsx';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -180,18 +228,18 @@ function UploadScreen({ onFiles, busy, onPickFile, dragActive, setDragActive, er
     <main className="landing">
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> 业务一张表 · 财务一键出</div>
-        <h1>一张 Excel，<br /><em>批量出齐</em>六份结汇资料</h1>
+        <h1>一张 Excel，<br /><em>批量出齐</em>整套结汇资料</h1>
         <p className="hero-lead">
-          老板要的简单流程：业务在 Excel 里按单号填好必填项，财务把同一个文件上传到这里。
-          系统自动识别每个单号的收款抬头，批量生成六份单证，可预览、可修改、可按业务员打包导出。
+          收款台账格式：A:U 保持你习惯的字段，后面补齐单证必填项。同一客户多笔款逐笔说明；
+          财务上传后自动生成六份单证（人民币多一份收款说明），可预览、修改、按业务员打包导出。
         </p>
         <div className="hero-features">
           <div><span><Layers size={17} /></span><div><strong>四套收款抬头</strong><small>造谊 / 环球 × 公司 / 个人</small></div></div>
-          <div><span><Files size={17} /></span><div><strong>六份单证全套</strong><small>PI · 合同 · 承诺书 · 确认书 · 提单 · 装箱单</small></div></div>
-          <div><span><ShieldCheck size={17} /></span><div><strong>抬头自查</strong><small>卖方与账号按模板强制带入</small></div></div>
+          <div><span><Files size={17} /></span><div><strong>六份单证 + 人民币补丁</strong><small>人民币收款另加《跨境业务人民币结算收款说明》</small></div></div>
+          <div><span><ShieldCheck size={17} /></span><div><strong>多笔收款逐笔列示</strong><small>日期 / 金额 / 合计自动进入单证</small></div></div>
         </div>
         <div className="hero-path">
-          <div className="path-step"><b>01</b><div><strong>业务填 Excel</strong><small>按工作表区分收款抬头，每行一笔单号</small></div></div>
+          <div className="path-step"><b>01</b><div><strong>业务填 Excel</strong><small>按工作表区分收款抬头，每行一笔订单</small></div></div>
           <ArrowRight size={17} />
           <div className="path-step"><b>02</b><div><strong>财务上传</strong><small>不用登录，不用业务端 / 财务端来回切换</small></div></div>
           <ArrowRight size={17} />
@@ -220,12 +268,25 @@ function UploadScreen({ onFiles, busy, onPickFile, dragActive, setDragActive, er
         <div className="upload-downloads">
           <button type="button" className="download-tile primary" onClick={() => downloadTemplate('template')}>
             <span><Download size={17} /></span>
-            <div><strong>下载空白 Excel 模板</strong><small>四套抬头工作表 · 40 个字段 · 200 行/表</small></div>
+            <div><strong>下载空白 Excel 模板</strong><small>A:U 收款台账格式 · V 列起补齐单证必填 · {FIELDS.length} 字段</small></div>
           </button>
           <button type="button" className="download-tile" onClick={() => downloadTemplate('example')}>
             <span><FileSpreadsheet size={17} /></span>
             <div><strong>下载填写示例</strong><small>四套参考单证的真实样例，可先照此试填</small></div>
           </button>
+          <button type="button" className="download-tile wide" onClick={() => downloadTemplate('example-cny')}>
+            <span><FileSpreadsheet size={17} /></span>
+            <div><strong>下载人民币 / 多笔收款示例</strong><small>同一合同两笔款同时列示（合计 RMB 69154）· 海运 222011；另一单空运 222021</small></div>
+          </button>
+        </div>
+        <div className="upload-rules">
+          <div className="upload-rules-title"><Info size={14} /> 填写口径（新增）</div>
+          <ul>
+            <li><b>一笔款多个单号：</b>只填金额最大的那个单号作为确认单号，交给财务时说明各单号对应金额；系统按填写的单号出资料。</li>
+            <li><b>同一合同多笔款：</b>第 1 笔填 H/J 及首笔手续费；第 2 笔及以后填《收款明细》。</li>
+            <li><b>手续费：</b>合同/承诺书用含手续费金额；发票/确认书用不含手续费金额。人民币收款另生成《跨境业务人民币结算收款说明》。</li>
+            <li><b>其他：</b>承诺书日期=上传当天；承诺书不分段；汇款人=水单付款人；单证不带 Logo/页眉，不生成 PDF。</li>
+          </ul>
         </div>
         <div className="upload-note">
           <Info size={14} />
@@ -300,7 +361,7 @@ function SalesExportModal({ batch, onClose, onExport, onShowIssues }) {
           <div>
             <div className="eyebrow">按业务员打包</div>
             <h2>选择要导出的业务员</h2>
-            <p>每个 ZIP 只包含该业务员的全部单号，单号一个文件夹，六份单证 + 单证信息。</p>
+            <p>每个 ZIP 只包含该业务员的全部单号，单号一个文件夹，六份单证（人民币多一份收款说明）+ 单证信息。</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><X size={20} /></button>
         </div>
@@ -308,13 +369,25 @@ function SalesExportModal({ batch, onClose, onExport, onShowIssues }) {
           {groups.map(({ sales, items }) => {
             const invalid = items.filter((o) => o.issues.length).length;
             const totals = {};
-            for (const o of items) totals[o.currency || 'USD'] = (totals[o.currency || 'USD'] || 0) + (Number(o.business_amount) || 0);
+            for (const o of items) {
+              const amounts = orderAmounts(o);
+              const key = o.currency || 'USD';
+              if (!totals[key]) totals[key] = { gross: 0, net: 0, fee: 0 };
+              totals[key].gross += amounts.gross;
+              totals[key].net += amounts.net;
+              totals[key].fee += amounts.fee;
+            }
             return (
               <div className="sales-row" key={sales}>
                 <div className="sales-avatar">{(sales || '未').slice(0, 1)}</div>
                 <div className="sales-main">
                   <strong>{sales || '未填业务员'}</strong>
-                  <span>{items.length} 单 · 合计 {Object.entries(totals).map(([c, v]) => `${c} ${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`).join(' / ')}</span>
+                  <span>
+                    {items.length} 单 · 含手续费合计 {Object.entries(totals).map(([c, v]) => fmtMoney(v.gross, c)).join(' / ')}
+                    {Object.values(totals).some((v) => v.fee > 0)
+                      ? ` · 不含手续费 ${Object.entries(totals).map(([c, v]) => fmtMoney(v.net, c)).join(' / ')}`
+                      : ''}
+                  </span>
                   {invalid ? (
                     <button type="button" className="text-link danger" onClick={() => onShowIssues(sales)}>
                       <AlertCircle size={13} /> {invalid} 单需先修正，不能漏单导出
@@ -344,21 +417,72 @@ function SalesExportModal({ batch, onClose, onExport, onShowIssues }) {
 function makeDraft(order) {
   const d = {};
   for (const f of FIELDS) d[f.key] = order[f.key] === null || order[f.key] === undefined ? '' : String(order[f.key]);
+  d.payments = (Array.isArray(order.payments) ? order.payments : []).map((p) => ({
+    date: p.date || '',
+    amount: p.amount === null || p.amount === undefined ? '' : String(p.amount),
+    fee: p.fee === null || p.fee === undefined ? '' : String(p.fee),
+  }));
   return d;
 }
 
 function draftToOrder(base, draft, allOrders) {
   let o = { ...base, ...draft };
-  for (const key of ['business_amount', 'received_amount']) {
-    const v = draft[key];
-    o[key] = v === '' || v === null || v === undefined ? '' : (Number.isFinite(Number(v)) ? Number(v) : v);
-  }
+  o.payments = normalizePayments(Array.isArray(draft.payments) ? draft.payments : []);
+  // H/J-style scalars (and the first payment's fee) are always derived from the receipt list.
+  recalcPaymentFields(o);
   const tpl = resolveTemplate(draft.finance_template);
   o.templateCode = tpl?.code || '';
   o.finance_template = tpl?.name || draft.finance_template || '';
   o = applyOrderDefaults(o);
   validateOrder(o, allOrders.map((x) => (x.id === base.id ? o : x)));
   return o;
+}
+
+function PaymentsEditor({ payments, currency, error, onChange }) {
+  const rows = payments || [];
+  const update = (idx, key, value) => onChange(rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)));
+  const add = () => onChange([...rows, { date: rows[rows.length - 1]?.date || '', amount: '', fee: '' }]);
+  const remove = (idx) => onChange(rows.filter((_, i) => i !== idx));
+  const net = rows.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const fee = rows.reduce((s, p) => s + (Number(p.fee) || 0), 0);
+  const gross = net + fee;
+  return (
+    <div className="payments-editor">
+      <div className="payments-head">
+        <span>第 1 笔对应 Excel 主表 H 列金额 / J 列日期；金额为银行水单实际入账（不含手续费）</span>
+        <span>
+          不含手续费 <b>{fmtMoney(net, currency)}</b>
+          {fee ? <> · 手续费 <b>{fmtMoney(fee, currency)}</b> · 含手续费 <b>{fmtMoney(gross, currency)}</b></> : null}
+        </span>
+      </div>
+      <div className="payments-rows">
+        {rows.map((p, i) => (
+          <div className="payment-row" key={i}>
+            <span className="payment-no">{i + 1}</span>
+            <label>
+              <span>收款日期</span>
+              <input type="date" aria-label={`第${i + 1}笔收款日期`} value={p.date || ''} onChange={(e) => update(i, 'date', e.target.value)} />
+            </label>
+            <label>
+              <span>收款金额（{currencyLabel(currency)}，不含手续费）</span>
+              <input type="number" inputMode="decimal" min="0" step="0.01" aria-label={`第${i + 1}笔收款金额`} value={p.amount ?? ''} onChange={(e) => update(i, 'amount', e.target.value)} />
+            </label>
+            <label>
+              <span>手续费（含在合同/承诺书）</span>
+              <input type="number" inputMode="decimal" min="0" step="0.01" aria-label={`第${i + 1}笔手续费`} value={p.fee ?? ''} onChange={(e) => update(i, 'fee', e.target.value)} />
+            </label>
+            <button type="button" className="icon-btn small payment-remove" aria-label={`删除第${i + 1}笔收款`}
+              disabled={rows.length <= 1} onClick={() => remove(i)}><Trash2 size={15} /></button>
+          </div>
+        ))}
+      </div>
+      <div className="payments-actions">
+        <button type="button" className="btn btn-outline btn-small" onClick={add}><Plus size={14} /> 添加一笔收款</button>
+        <span>多笔款逐笔列示。合同/承诺书用含手续费金额；发票/确认书（及人民币收款说明）用不含手续费金额。</span>
+      </div>
+      {error ? <p className="field-error payments-error"><AlertCircle size={12} /> {error}</p> : null}
+    </div>
+  );
 }
 
 function FieldControl({ field, value, onChange, error }) {
@@ -430,7 +554,13 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
 
   const draftOrder = useMemo(() => draftToOrder(order, draft, allOrders), [order, draft, allOrders]);
   const ctx = useMemo(() => buildContext(draftOrder), [draftOrder]);
-  const dirty = useMemo(() => FIELDS.some((f) => String(draft[f.key] ?? '') !== String(order[f.key] ?? '')), [draft, order]);
+  const docs = useMemo(() => documentsForOrder(draftOrder), [draftOrder]);
+  const dirty = useMemo(() => {
+    const fieldChanged = FIELDS.filter((f) => !HIDDEN_WEB_FIELDS.has(f.key))
+      .some((f) => String(draft[f.key] ?? '') !== String(order[f.key] ?? ''));
+    const paymentsChanged = JSON.stringify(draft.payments || []) !== JSON.stringify((order.payments || []).map((p) => ({ date: p.date || '', amount: String(p.amount ?? ''), fee: String(p.fee ?? '') })));
+    return fieldChanged || paymentsChanged;
+  }, [draft, order]);
   const errorsByKey = useMemo(() => {
     const m = {};
     for (const issue of draftOrder.issues) {
@@ -438,10 +568,15 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
     }
     return m;
   }, [draftOrder.issues]);
-  const activeDocMeta = DOCUMENTS.find((d) => d.code === activeDoc);
+  const activeDocMeta = docs.find((d) => d.code === activeDoc) || docs[0];
   const fileName = activeDocMeta && ctx ? docFileName(draftOrder, ctx, activeDocMeta) : '';
 
+  useEffect(() => {
+    if (docs.length && !docs.some((d) => d.code === activeDoc)) setActiveDoc('invoice');
+  }, [docs, activeDoc]);
+
   const setField = (key, value) => setDraft((d) => ({ ...d, [key]: value }));
+  const setPayments = (payments) => setDraft((d) => ({ ...d, payments }));
 
   const save = async () => {
     if (draftOrder.issues.length) {
@@ -457,7 +592,7 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
       const saved = await onSave(order, draftOrder);
       if (saved) {
         setDraft(makeDraft(saved));
-        onToast('success', '修改已保存，六份单证已重新生成', `当前为 v${saved.version}，已自动保存到本机浏览器。`);
+        onToast('success', '修改已保存，单证已重新生成', `当前为 v${saved.version}，已自动保存到本机浏览器。`);
       }
     } catch (e) {
       onToast('error', '保存失败', e.message || String(e));
@@ -497,7 +632,11 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
               <span className="version-chip">v{order.version || 1}</span>
               {dirty ? <span className="dirty-chip"><Pencil size={12} /> 有未保存修改</span> : null}
             </div>
-            <p className="order-sub">{draft.buyer_name} · {fmtMoney(Number(draft.business_amount), draft.currency)} · 业务员 {draft.sales_name}</p>
+            <p className="order-sub">
+              {draft.buyer_name} · 不含手续费 {fmtMoney(orderAmounts(draftOrder).net, draft.currency)}
+              {orderAmounts(draftOrder).fee > 0 ? ` · 含手续费 ${fmtMoney(orderAmounts(draftOrder).gross, draft.currency)}` : ''}
+              {' '}· 业务员 {draft.sales_name}
+            </p>
           </div>
           <div className="order-head-actions">
             <button type="button" className="btn btn-outline" disabled={order.issues.length > 0 || dirty}
@@ -511,8 +650,8 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
 
         <div className="order-modal-body">
           <section className="preview-pane">
-            <div className="doc-tabs" role="tablist" aria-label="六份单证">
-              {DOCUMENTS.map((d) => {
+            <div className="doc-tabs" role="tablist" aria-label="结汇单证">
+              {docs.map((d) => {
                 const Icon = DOC_ICONS[d.code];
                 return (
                   <button type="button" key={d.code} role="tab" aria-selected={activeDoc === d.code}
@@ -535,7 +674,7 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
                 <DocumentPreview order={draftOrder} docType={activeDoc} />
               </div>
             </div>
-            <div className="preview-foot"><Eye size={13} /> 实时预览。导出的 ZIP 包含六份 Word / Excel 原件与单证信息。</div>
+            <div className="preview-foot"><Eye size={13} /> 实时预览。人民币收款多一份《跨境业务人民币结算收款说明》；ZIP 导出 Word / Excel 原件与单证信息。</div>
           </section>
 
           <section className="edit-pane">
@@ -543,7 +682,7 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
               <div className="edit-head">
                 <div>
                   <h3><Pencil size={17} /> 修改资料</h3>
-                  <p>改完保存，系统会按这笔单号重新生成全部六份资料；保存会生成新版本。</p>
+                  <p>改完保存，系统会按这笔单号重新生成全部单证（人民币多一份收款说明）；保存会生成新版本。</p>
                 </div>
                 {draftOrder.issues.length === 0 ? <span className="ready-chip"><Check size={13} /> 字段完整</span>
                   : <span className="fix-chip"><AlertCircle size={13} /> {draftOrder.issues.length} 项需修正</span>}
@@ -569,11 +708,20 @@ function OrderModal({ order, allOrders, onClose, onSave, onVerify, onExportSingl
               {GROUP_ORDER.map((group) => (
                 <div className="form-group" key={group}>
                   <div className="form-group-head"><h4>{group}</h4><span>{GROUP_HINTS[group]}</span></div>
-                  <div className="form-grid">
-                    {FIELDS.filter((f) => f.group === group).map((f) => (
-                      <FieldControl key={f.key} field={f} value={draft[f.key]} error={errorsByKey[f.key]} onChange={(v) => setField(f.key, v)} />
-                    ))}
-                  </div>
+                  {group === '收款明细' ? (
+                    <PaymentsEditor
+                      payments={draft.payments}
+                      currency={draft.currency}
+                      error={errorsByKey.payments}
+                      onChange={setPayments}
+                    />
+                  ) : (
+                    <div className="form-grid">
+                      {FIELDS.filter((f) => f.group === group && !HIDDEN_WEB_FIELDS.has(f.key)).map((f) => (
+                        <FieldControl key={f.key} field={f} value={draft[f.key]} error={errorsByKey[f.key]} onChange={(v) => setField(f.key, v)} />
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -657,6 +805,8 @@ export default function App() {
       const allOrders = [];
       const sheetReports = [];
       const filesMeta = [];
+      const parseWarnings = [];
+      const processDate = localISODate();
       for (let fi = 0; fi < files.length; fi++) {
         const file = files[fi];
         const buf = await file.arrayBuffer();
@@ -668,10 +818,12 @@ export default function App() {
         }
         filesMeta.push({ name: file.name, size: file.size });
         for (const report of parsed.sheetReports) sheetReports.push({ ...report, fileName: file.name });
+        for (const warning of parsed.parseWarnings || []) parseWarnings.push({ ...warning, fileName: file.name });
         for (const order of parsed.orders) {
           allOrders.push({
             ...order,
             id: `F${fi}-${order.id}`,
+            process_date: processDate,
             source: { ...order.source, fileName: file.name, fileIndex: fi },
           });
         }
@@ -681,7 +833,7 @@ export default function App() {
         const noHeaderText = noHeader.slice(0, 4).map((r) => `${r.sheetName}${files.length > 1 ? `（${r.fileName}）` : ''}`).join('、');
         const msg = noHeader.length
           ? `没有识别到可用的单号数据。以下工作表缺少表头：${noHeaderText}。请确认使用的是本页下载的模板。`
-          : '没有识别到单号数据。请检查工作表第 13 行表头是否完整，并在第 14 行起填写至少一行业务数据。';
+          : '没有识别到单号数据。请确认主表前 2 行为说明与表头，并从第 3 行起填写至少一行业务数据（《收款明细》另算）。';
         setUploadError(msg);
         showToast('error', '没有识别到单号', msg, 5500);
         return;
@@ -696,6 +848,7 @@ export default function App() {
         uploadedAt: new Date().toISOString(),
         orders: allOrders,
         sheetReports,
+        parseWarnings,
         stats: computeStats(allOrders),
       };
       setBatch(next);
@@ -720,12 +873,18 @@ export default function App() {
     if (!current) return null;
     const keys = FIELDS.map((f) => f.key);
     const now = new Date().toISOString();
-    const changed = keys.some((k) => String(draftOrder[k] ?? '') !== String(baseOrder[k] ?? '')) || draftOrder.templateCode !== baseOrder.templateCode;
+    const paymentsChanged = JSON.stringify((draftOrder.payments || []).map((p) => ({ date: p.date, amount: p.amount, fee: p.fee })))
+      !== JSON.stringify((baseOrder.payments || []).map((p) => ({ date: p.date, amount: p.amount, fee: p.fee ?? 0 })));
+    const changed = keys.some((k) => String(draftOrder[k] ?? '') !== String(baseOrder[k] ?? ''))
+      || paymentsChanged
+      || draftOrder.templateCode !== baseOrder.templateCode;
     const orders = current.orders.map((o) => {
       if (o.id !== baseOrder.id) return o;
       return {
         ...o,
         ...Object.fromEntries(keys.map((k) => [k, draftOrder[k]])),
+        payments: (draftOrder.payments || []).map((p) => ({ ...p })),
+        process_date: baseOrder.process_date || o.process_date,
         templateCode: draftOrder.templateCode,
         version: changed ? (o.version || 1) + 1 : (o.version || 1),
         edited: changed ? true : o.edited,
@@ -892,6 +1051,16 @@ export default function App() {
           {batch.sheetReports?.some((r) => r.status === 'no-header') ? (
             <div className="sheet-warning"><AlertTriangle size={15} /> 有工作表未识别到表头，已跳过：{batch.sheetReports.filter((r) => r.status === 'no-header').map((r) => r.sheetName).join('、')}。系统只处理带模板表头的工作表。</div>
           ) : null}
+          {batch.parseWarnings?.length ? (
+            <div className="sheet-warning">
+              <AlertTriangle size={15} />
+              <span>
+                收款明细有 {batch.parseWarnings.length} 行未合并（缺少合同号/日期/金额/手续费，或主表找不到对应合同）：
+                {batch.parseWarnings.slice(0, 4).map((w) => `${w.fileName ? `【${w.fileName}】` : ''}${w.sheetName} 第 ${w.rowNumber} 行`).join('、')}
+                {batch.parseWarnings.length > 4 ? ' 等' : ''}。请修正后重新上传，避免漏收款。
+              </span>
+            </div>
+          ) : null}
 
           <section className="panel order-panel">
             <div className="panel-head">
@@ -947,8 +1116,8 @@ export default function App() {
                     <th>单号 / 客户</th>
                     <th>收款抬头</th>
                     <th>业务员</th>
-                    <th>金额</th>
-                    <th>付款日期</th>
+                    <th>金额（不含手续费）</th>
+                    <th>首笔付款日期</th>
                     <th>状态</th>
                     <th className="col-action">预览 / 修改</th>
                   </tr>
@@ -969,11 +1138,17 @@ export default function App() {
                             <strong>{o.contract_no}</strong>
                             <span>{o.buyer_name}</span>
                             {o.edited ? <em><Pencil size={11} /> 财务已修改</em> : null}
+                            {Array.isArray(o.payments) && o.payments.length > 1 ? <em><Files size={11} /> {o.payments.length} 笔收款</em> : null}
                           </div>
                         </td>
                         <td><TemplatePill code={o.templateCode} compact /></td>
                         <td><span className="sales-cell">{o.sales_name}</span></td>
-                        <td><span className="amount-cell">{fmtMoney(Number(o.business_amount), o.currency)}</span></td>
+                        <td>
+                          <span className="amount-cell">
+                            {fmtMoney(orderAmounts(o).net, o.currency)}
+                            {orderAmounts(o).fee > 0 ? <small>含手续费 {fmtMoney(orderAmounts(o).gross, o.currency)}</small> : null}
+                          </span>
+                        </td>
                         <td><span className="date-cell">{fmtDate(o.payment_date)}</span></td>
                         <td>
                           <div className="status-cell">

@@ -32,6 +32,7 @@ async function runBatch(workbookRel, outRel, { perSales = false } = {}) {
 }
 
 const four = await runBatch('public/example.xlsx', 'qa-output', { perSales: false });
+const cny = await runBatch('public/example-cny.xlsx', 'qa-cny-out', { perSales: false });
 const nine = await runBatch('qa-input/batch-9.xlsx', 'qa-batch-out', { perSales: true });
 const singles = [...new Set(nine.map((o) => o.sales_name))];
 for (const sales of singles) {
@@ -42,7 +43,7 @@ for (const sales of singles) {
 }
 const all = await buildZip(nine, { loader, mode: 'batch' });
 fs.writeFileSync(path.join(ROOT, 'qa-batch-out', `ZIP_全部_${nine.length}单.zip`), all.data);
-console.log('four orders:', four.length, 'nine orders:', nine.length, 'all ZIP bytes:', all.data.length);
+console.log('four orders:', four.length, 'CNY orders:', cny.length, 'nine orders:', nine.length, 'all ZIP bytes:', all.data.length);
 
 const referenceOut = path.join(ROOT, 'qa-output', 'four-orders.zip');
 const z4 = await buildZip(four, { loader, mode: 'batch' });

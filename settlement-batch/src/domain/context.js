@@ -1,4 +1,8 @@
-import { FAMILIES, TEMPLATE_BY_CODE } from './schema.js';
+import {
+  FAMILIES, TEMPLATE_BY_CODE, CNY_CONFIG, normalizeCurrency, isCnyCurrency, cnyBopCodeForMode,
+  resolveCountry,
+} from './schema.js';
+import { invoiceAttnName } from './english.js';
 
 export function fmtNum(value) {
   if (value === null || value === undefined || value === '') return '';
@@ -11,6 +15,13 @@ export function fmtNum(value) {
 
 export function compactText(value) {
   return String(value ?? '').replace(/\s+/g, '');
+}
+
+export function fmtMoney2(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return n.toFixed(2);
 }
 
 export function dateParts(value) {
@@ -49,6 +60,14 @@ export function dateCnSignature(value) {
   return p ? `${p.y} 年${p.m} 月${p.d} 日` : String(value || '');
 }
 
+/** Today's local calendar date in YYYY-MM-DD (used for the commitment date). */
+export function localISODate(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 /**
  * Build the full {{token}} context for one order.
  * Seller / bank / account values are ALWAYS derived from the built-in template
@@ -59,15 +78,76 @@ export function buildContext(row) {
   if (!tpl) return null;
   const fam = FAMILIES[tpl.family];
   const buyerName = row.buyer_name || '';
-  const buyerContact = row.buyer_contact || buyerName;
-  const responsible = row.responsible_person || buyerContact || buyerName;
+  // Invoice ATTN and the commitment letter MUST use the same person (K 负责人).
+  const responsible = invoiceAttnName(row.responsible_person || row.buyer_contact || buyerName);
   const payer = row.payer_name || buyerName;
   const counterparty = row.confirmation_counterparty || buyerName;
-  const amount = fmtNum(row.business_amount);
-  const received = fmtNum(row.received_amount);
-  const currency = row.currency || 'USD';
+  // Chinese yuan receipts follow the user's own documents, which write RMB.
+  const normalizedCurrency = normalizeCurrency(row.currency || 'USD');
+  const currency = isCnyCurrency(normalizedCurrency) ? 'RMB' : normalizedCurrency;
   const isConsistent = row.confirm_check !== '不一致';
   const finalDestination = row.bl_final_destination || row.pod || '';
+  const transportMode = row.transport_mode === '空运'
+    ? '空运'
+    : (row.transport_mode === '海运' ? '海运' : (CNY_CONFIG.default_transport_mode || '海运'));
+  // Chinese goods names are never allowed on the English contract/invoice:
+  // the supplemental English description wins when supplied.
+  const goodsDescription = row.goods_description_en || row.goods_description || '';
+  // The commitment date is the upload/processing date (not the confirmation
+  // issue date); a stored process_date keeps it stable for a saved batch.
+  const processDate = row.process_date || localISODate();
+
+  // A country can be supplied as 中文/English/ISO code/alias; all three
+  // document-level country tokens are then derived consistently.
+  const countryEntry = resolveCountry(row.country || row.country_cn || row.destination_label || row.country_en);
+  const countryCn = countryEntry?.cn || row.country_cn || row.country || '';
+  const countryEn = countryEntry?.en || row.country_en || '';
+  const destinationLabel = countryEntry?.code || row.destination_label || '';
+
+  // Canonical receipts: a single text field in older data is treated as one payment.
+  // `amount` is the net bank-slip amount (fees excluded); `fee` is the handling
+  // fee that makes the contract/commitment amount:
+  //   不含手续费 = amount, 含手续费 = amount + fee.
+  let payments = Array.isArray(row.payments) ? row.payments : [];
+  if (!payments.length && (row.payment_date || (row.received_amount !== '' && row.received_amount !== null && row.received_amount !== undefined))) {
+    payments = [{ date: row.payment_date || '', amount: row.received_amount ?? '', fee: row.first_payment_fee || 0 }];
+  }
+  payments = payments
+    .filter((p) => p && (String(p.date || '').trim() !== '' || (p.amount !== '' && p.amount !== null && p.amount !== undefined)))
+    .map((p) => ({
+      date: String(p.date || ''),
+      amount: Number.isFinite(Number(p.amount)) ? Number(p.amount) : 0,
+      fee: Number.isFinite(Number(p.fee)) ? Number(p.fee) : 0,
+    }));
+  const netTotalNumber = Math.round(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0) * 1_000_000) / 1_000_000;
+  const feeTotalNumber = Math.round(payments.reduce((s, p) => s + (Number(p.fee) || 0), 0) * 1_000_000) / 1_000_000;
+  const grossTotalNumber = Math.round((netTotalNumber + feeTotalNumber) * 1_000_000) / 1_000_000;
+  const received = fmtNum(netTotalNumber);
+  const receivedGross = fmtNum(grossTotalNumber);
+  const feeText = fmtNum(feeTotalNumber);
+  const firstPaymentDate = payments[0]?.date || row.payment_date || '';
+  const paymentEntries = payments.map((p) => {
+    const gross = Math.round((Number(p.amount) + Number(p.fee)) * 1_000_000) / 1_000_000;
+    return {
+      date: p.date,
+      amount: p.amount,
+      fee: p.fee,
+      gross,
+      date_cn: dateCnShort(p.date),
+      date_cn_ymd: dateCnYmd(p.date),
+      amount_text: `${currency}${fmtNum(p.amount)}`,
+      net_text: `${currency}${fmtNum(p.amount)}`,
+      gross_text: `${currency}${fmtNum(gross)}`,
+      fee_text: `${currency}${fmtNum(p.fee)}`,
+    };
+  });
+  const paymentDetailText = paymentEntries
+    .map((p) => `${p.date_cn_ymd} ${p.amount_text}`)
+    .join('；');
+  const paymentDetailGrossText = paymentEntries
+    .map((p) => `${p.date_cn_ymd} ${p.gross_text}`)
+    .join('；');
+  const paymentCount = paymentEntries.length;
 
   return {
     // Reference / metadata
@@ -86,76 +166,104 @@ export function buildContext(row) {
     invoice_date: row.invoice_date || '',
     shipment_date: row.shipment_date || '',
     bill_issue_date: row.bill_issue_date || '',
-    payment_date: row.payment_date || '',
+    payment_date: firstPaymentDate,
     issue_date: row.issue_date || '',
     contract_date_slash: dateSlash(row.contract_date),
     contract_date_dot: dateDot(row.contract_date),
     invoice_date_slash: dateSlash(row.invoice_date),
     bill_issue_date_dash: row.bill_issue_date || '',
     packing_date_slash: dateSlash(row.invoice_date),
-    payment_date_cn: dateCnShort(row.payment_date),
-    payment_date_ymd_cn: dateCnYmd(row.payment_date),
-    payment_date_ymd_spaced_cn: dateCnYmdSpaced(row.payment_date),
+    payment_date_cn: dateCnShort(firstPaymentDate),
+    payment_date_ymd_cn: dateCnYmd(firstPaymentDate),
+    payment_date_ymd_spaced_cn: dateCnYmdSpaced(firstPaymentDate),
     issue_date_cn: dateCnSignature(row.issue_date),
     issue_date_plain_cn: dateCnYmd(row.issue_date),
+    // Commitment signature date = upload / processing day, not 出具日期.
+    commitment_date: processDate,
+    commitment_date_cn: dateCnSignature(processDate),
+    commitment_date_plain_cn: dateCnYmd(processDate),
+
+    // Receipts (same customer may pay several times for one order)
+    payment_entries: paymentEntries,
+    payment_count: paymentCount,
+    payment_total: netTotalNumber,
+    payment_net_total: netTotalNumber,
+    payment_fee_total: feeTotalNumber,
+    payment_gross_total: grossTotalNumber,
+    payment_total_text: `${currency}${received}`,
+    payment_net_text: `${currency}${received}`,
+    payment_fee_text: `${currency}${feeText}`,
+    payment_gross_text: `${currency}${receivedGross}`,
+    payment_detail_text: paymentDetailText,
+    payment_detail_gross_text: paymentDetailGrossText,
 
     // Cargo & transport
+    transport_mode: transportMode,
     pol: row.pol || '',
     pod: row.pod || '',
     bl_final_destination: finalDestination,
     vessel_voyage: row.vessel_voyage || '',
     marks: row.marks || 'N/M',
-    goods_description: row.goods_description || '',
+    goods_description: goodsDescription,
+    goods_description_original: row.goods_description || '',
     package_qty: row.package_qty || '',
     gross_weight: row.gross_weight || '',
-    net_weight: row.net_weight || '',
+    // N.W is intentionally left blank on the packing list per user instruction.
+    net_weight: '',
     volume: row.volume || '',
     compact_package_qty: compactText(row.package_qty),
     compact_gross_weight: compactText(row.gross_weight),
-    compact_net_weight: compactText(row.net_weight),
+    compact_net_weight: '',
     compact_volume: compactText(row.volume),
     bl_package_qty: compactText(row.package_qty),
     bl_gross_weight: compactText(row.gross_weight),
     bl_volume: compactText(row.volume),
     packing_package_qty: compactText(row.package_qty),
     packing_gross_weight: compactText(row.gross_weight),
-    packing_net_weight: compactText(row.net_weight),
+    packing_net_weight: '',
     packing_volume: compactText(row.volume),
     packing_pol: row.pol || '',
     packing_pod_upper: String(row.pod || '').toUpperCase(),
 
-    // Amounts
+    // Amounts: contract/commitment include fees, invoice/confirmation exclude fees.
     currency,
-    business_amount: amount,
-    freight_amount: amount,
+    business_amount: received,
+    freight_amount: received,
     received_amount: received,
-    contract_total: amount,
-    invoice_amount: amount,
+    contract_total: receivedGross,
+    invoice_amount: received,
     received_currency_amount: `${currency}${received}`,
-    confirmation_invoice_amount: `${currency}${amount}`,
+    gross_currency_amount: `${currency}${receivedGross}`,
+    net_currency_amount: `${currency}${received}`,
+    fee_currency_amount: `${currency}${feeText}`,
+    confirmation_invoice_amount: `${currency}${received}`,
 
     // Customer
     buyer_name: buyerName,
     buyer_address: row.buyer_address || '',
     buyer_phone: row.buyer_phone || '',
-    buyer_contact: buyerContact,
+    // Invoice ATTN and commitment 负责人 are the same value (K 负责人).
+    buyer_contact: responsible,
     responsible_person: responsible,
     payer_name: payer,
-    buyer_country_cn: row.country_cn || '',
-    buyer_country_en: row.country_en || '',
-    country_cn: row.country_cn || '',
-    country_en: row.country_en || '',
-    destination_label: row.destination_label || '',
+    buyer_country_cn: countryCn,
+    buyer_country_en: countryEn,
+    country_cn: countryCn,
+    country_en: countryEn,
+    destination_label: destinationLabel,
 
     // Salesperson
     sales_name: row.sales_name || '',
-    sales_name_en: row.sales_name_en || row.sales_name || '',
+    // The invoice is an English document: if no English alias was supplied,
+    // transliterate the Chinese salesperson name instead of printing 中文.
+    sales_name_en: invoiceAttnName(row.sales_name_en || row.sales_name || ''),
     sales_phone: row.sales_phone || '',
     sales_id_no: row.sales_id_no || '',
 
     // Seller / bank — exclusively from the resolved template
     seller_name_en: fam.seller_name_en,
     seller_name_cn: fam.seller_name_cn,
+    seller_credit_code: fam.unified_social_credit_code || '',
     seller_address: fam.seller_address,
     seller_phone: row.sales_phone || '',
     account_name: fam.seller_name_en,
@@ -179,6 +287,16 @@ export function buildContext(row) {
     check_no: isConsistent ? '□' : '☑',
     confirmation_note: row.confirmation_note || '',
     confirm_consistent: isConsistent,
+
+    // CNY-only patch: 《跨境业务人民币结算收款说明》
+    // Codings follow the user's instruction: sea 222011, air 222021.
+    cny_bop_code: cnyBopCodeForMode(transportMode),
+    payment_date_cny_form: dateCnYmd(firstPaymentDate),
+    // CNY form uses the net (bank-slip) total, consistent with invoice/confirmation.
+    received_amount_cny_form: fmtMoney2(netTotalNumber),
+    cny_remark: paymentCount > 1
+      ? `分笔收款：${paymentDetailText}；合计 ${currency}${received}`
+      : '',
   };
 }
 
@@ -193,5 +311,10 @@ export function validateContextIdentity(ctx) {
   if (ctx.invoice_account_no !== fam.invoice_account) issues.push('发票收款账号与模板不一致');
   if (ctx.invoice_account_name !== fam.seller_name_en) issues.push('发票账户名与卖方抬头不一致');
   if (ctx.account_name !== fam.seller_name_en) issues.push('合同账户名与卖方抬头不一致');
+  if (isCnyCurrency(ctx.currency)) {
+    if (!ctx.seller_credit_code) issues.push('人民币收款说明缺少收款人统一社会信用代码');
+    else if (!/^[0-9A-Z]{15,18}$/.test(String(ctx.seller_credit_code).trim())) issues.push('收款人统一社会信用代码格式不正确');
+    if (!ctx.cny_bop_code) issues.push('人民币收款说明缺少国际收支编码');
+  }
   return issues;
 }

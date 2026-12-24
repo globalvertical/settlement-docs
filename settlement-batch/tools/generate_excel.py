@@ -1,20 +1,23 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Generate the business Excel template and a filled reference example.
+"""Generate the tracker-style Excel template and example workbooks.
 
-The workbook layout is intentionally plain (no macros, no merged data cells, no
-formulas) so that the static finance web app can parse it deterministically with
-ExcelJS.  Every input column is declared in shared/config.json.
+Layout follows the user's 《美金结汇资料推进（收款一组）.xlsx》 (A:U columns,
+tab-per-month style is replaced by our four receipt-title sheets).  Columns
+V:AP are the additional fields that are required to generate the six original
+settlement documents, the CNY statement and multi-receipt details.
+
+The same single config (shared/config.json) drives the web parser and this
+generator.  No formulas/macros are written; all input is plain cell text.
 """
 from __future__ import annotations
 
 import json
-import sys
 from copy import copy
 from datetime import datetime
 from pathlib import Path
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
@@ -22,35 +25,39 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
+DELIVERABLES = ROOT.parent / "deliverables"
 CFG = json.loads((ROOT / "shared" / "config.json").read_text(encoding="utf-8"))
 SAMPLES = json.loads((ROOT / "shared" / "samples.json").read_text(encoding="utf-8"))
+SAMPLES_CNY = json.loads((ROOT / "shared" / "samples-cny.json").read_text(encoding="utf-8"))
 FIELDS = CFG["fields"]
+FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
+EXCEL_COLUMNS = CFG["excel_columns"]
 TEMPLATES = CFG["templates"]
 FAMILIES = CFG["families"]
-DOCS = CFG["documents"]
-
+COUNTRY_MAP = CFG["country_map"]
+CNY_CONFIG = CFG.get("cny_statement", {})
+PAYMENT_SHEET = CFG.get("payment_sheet", {})
+PAYMENT_COLUMNS = PAYMENT_SHEET.get("columns", [])
+NCOLS = len(EXCEL_COLUMNS)
+HEADER_ROW = 2
+DATA_START = 3
+NROWS = 200
+END_ROW = DATA_START + NROWS - 1
+PAYMENT_NAME = PAYMENT_SHEET.get("name", "收款明细")
 WEB_URL = "https://globalvertical.github.io/settlement-docs/batch/"
-ROWS = 200
-DATA_START = 14
-HEADER_ROW = 13
-GROUP_ROW = 12
-NCOLS = len(FIELDS)
+VERSION = "v1.3 · 2026-12-24"
 
-NAVY = "122A44"
-NAVY_SOFT = "1E3A56"
+NAVY = "17324D"
+NAVY_2 = "254A6B"
 COPPER = "A46B2A"
+BROWN = "76573A"
 CREAM = "FBF7EF"
-CREAM_2 = "F5EBDD"
+CREAM_2 = "F4EBDD"
 INK = "22313F"
 MUTED = "62707E"
-LINE = "D8CFC1"
-INPUT = "FFFCF5"
-OPTIONAL_HEADER = "7C8794"
+LINE = "D9D0C1"
 WHITE = "FFFFFF"
-GREEN = "1F5C63"
-
 FONT = "Microsoft YaHei"
-FONT_EN = "Aptos"
 
 thin = Side(style="thin", color=LINE)
 BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
@@ -58,9 +65,63 @@ CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
 LEFT = Alignment(horizontal="left", vertical="center", wrap_text=True)
 LEFT_TOP = Alignment(horizontal="left", vertical="top", wrap_text=True)
 
+BASE_WIDTHS = {
+    "register_date": 12, "sales_name": 12, "contract_no": 19, "buyer_name": 29,
+    "buyer_address": 32, "country": 16, "buyer_phone": 17, "received_amount": 16,
+    "currency": 9, "payment_date": 16, "responsible_person": 16, "transport_mode": 11,
+    "channel_name": 14, "channel_freight_estimate": 16, "goods_description": 24,
+    "package_qty": 13, "gross_weight": 13, "volume": 13, "vessel_voyage": 23,
+    "pol": 18, "pod": 18,
+}
+BASE_HINTS = {
+    "register_date": "业务登记日期，选填；不进入单证正文。",
+    "sales_name": "同原台账“姓名（业务）”；用于按业务员分组/批量导出。",
+    "contract_no": "发票号、提单号留空时自动使用此合同订单号。",
+    "buyer_name": "银行水单上的客户付款名称；也是默认买方名称。",
+    "buyer_address": "客户付款地址，与合同/发票/提单/装箱单一致。",
+    "country": "以银行水单/真实运输地为准，可填 澳大利亚 / Australia / AUS / AU 等；系统自动换算中英文国名和目的地代码。",
+    "buyer_phone": "客户电话。",
+    "received_amount": "第 1 笔收款金额，银行水单实际入账（不含手续费）；第 2 笔及以后填《收款明细》。手续费另填补充区“手续费（第1笔）”；到账合计由系统汇总。",
+    "currency": "人民币收款请填写 CNY（也识别 RMB / 人民币）；系统会额外生成《跨境业务人民币结算收款说明》。",
+    "payment_date": "第 1 笔收款日期。第 2 笔及以后填《收款明细》。承诺书/确认书会逐笔列出并写合计。",
+    "responsible_person": "客户为公司的，填对方公司负责人；承诺书会使用。留空时自动用客户联系人/客户名称。",
+    "transport_mode": "海运 / 空运。决定人民币收款说明的国际收支编码：海运 222011，空运 222021。",
+    "channel_name": "物流渠道名称（预报），选填，仅业务跟踪。",
+    "channel_freight_estimate": "渠道发生运费（预估），选填，仅业务跟踪。",
+    "goods_description": "货品名称，进入发票、合同、提单、装箱单；请填英文。若含中文，必须在补充区“英文品名”填英文。",
+    "package_qty": "即包装数量/单证的件数，建议写 62 CTNS、3 PACKS 这类带单位格式。",
+    "gross_weight": "可只填数字（按 kg），系统自动换算为 xxx KGS。",
+    "volume": "可只填数字（按 CBM），系统自动换算为 xxx CBM。",
+    "vessel_voyage": "海运填船名船次，空运填航班航次。",
+    "pol": "装货港口（国内）。",
+    "pod": "卸货港口（国外）；最终目的地留空时也使用此值。",
+    "finance_template": "每行实际收款抬头；默认已按本工作表模板预填，改选其他模板时按行内抬头生成。",
+    "sales_name_en": "留空时自动使用业务员姓名。",
+    "sales_phone": "业务员电话。",
+    "sales_id_no": "业务员身份证号（文本格式，避免变成科学计数法）。",
+    "contract_date": "合同日期。",
+    "invoice_date": "发票日期；装箱单日期也引用此日期。",
+    "shipment_date": "开船日期/航班日期；进入提单。",
+    "bill_issue_date": "提单签发日期；进入提单。",
+    "issue_date": "承诺书、款项性质确认书落款日期，也影响 ZIP 命名。",
+    "invoice_no": "留空时自动使用合同订单号。",
+    "bl_no": "留空时自动使用合同订单号。",
+    "buyer_is_person": "公司：承诺书含“负责人签字”条款；个人：不含该条款。",
+    "buyer_contact": "用于发票 ATTN；留空时自动使用客户名称。",
+    "business_amount": "合同/发票金额（数字），不是实收合计。",
+    "bl_final_destination": "提单最终目的地；留空时自动使用卸货港口。",
+    "marks": "唛头；留空时 N/M。",
+    "net_weight": "装箱单 N.W；可只填数字，系统自动加 KGS。",
+    "confirmation_counterparty": "款项性质确认书“我司与…签订了合同”的相对方；留空时用客户名称。",
+    "confirm_check": "一致 / 不一致；对应确认书勾选项。",
+    "confirmation_note": "确认书勾选为“不一致”时必填。",
+    "payer_name": "款项性质确认书中的汇款人；留空时用客户付款名称。",
+}
+DEPRECATED_DEFAULT_KEYS = ("payment_date", "received_amount")  # handled via payments but still appear as H/J
 
-def fill(hex_color: str) -> PatternFill:
-    return PatternFill("solid", fgColor=hex_color)
+
+def fill(color: str) -> PatternFill:
+    return PatternFill("solid", fgColor=color)
 
 
 def font(size=10, bold=False, color=INK, name=FONT):
@@ -82,189 +143,270 @@ def put(ws, row, col, value, *, font_obj=None, fill_obj=None, align=None, border
     return c
 
 
-def section_title(ws, row, text, ncols, last_row=None):
+def section_title(ws, row, text, ncols=7):
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=ncols)
     put(ws, row, 1, text, font_obj=font(12, True, NAVY), fill_obj=fill(CREAM_2), align=Alignment(horizontal="left", vertical="center"), border=BORDER)
     ws.row_dimensions[row].height = 26
 
 
-def template_by_name(name: str):
-    for t in TEMPLATES:
-        if t["name"] == name or t["code"] == name or t["sheet"] == name:
-            return t
-    return None
+def template_by_sheet(sheet: str):
+    return next(t for t in TEMPLATES if t["sheet"] == sheet)
+
+
+def sample_payments(sample: dict):
+    if isinstance(sample.get("payments"), list) and sample["payments"]:
+        return sample["payments"]
+    return [{"date": sample.get("payment_date", ""), "amount": sample.get("received_amount", "")}]
+
+
+def sample_cell(sample: dict, col: dict):
+    key = col["key"]
+    field = FIELD_BY_KEY[key]
+    payments = sample_payments(sample)
+    if key == "received_amount":
+        value = payments[0].get("amount", "") if payments else ""
+    elif key == "payment_date":
+        value = payments[0].get("date", "") if payments else ""
+    elif key == "first_payment_fee":
+        value = payments[0].get("fee", "") if payments else ""
+    else:
+        value = sample.get(key, "")
+    if value is None or value == "":
+        return None
+    ftype = field.get("type", "text")
+    if ftype == "date":
+        if isinstance(value, datetime):
+            return value
+        try:
+            return datetime.strptime(str(value), "%Y-%m-%d")
+        except ValueError:
+            return value
+    if ftype == "number":
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return value
+    return value
 
 
 # ---------------------------------------------------------------------------
-# Order sheets
+# Order sheets (A:U reference + V:AP supplement)
 # ---------------------------------------------------------------------------
-def build_order_sheet(wb, template, sample=None):
+def build_order_sheet(wb, template, samples=None):
+    samples = samples or []
     ws = wb.create_sheet(template["sheet"])
     ws.sheet_view.showGridLines = False
     fam = FAMILIES[template["family"]]
     last_col = get_column_letter(NCOLS)
+
     ws.merge_cells(f"A1:{last_col}1")
-    put(ws, 1, 1, "Global Vertical  ·  结汇资料业务信息表", font_obj=font(17, True, WHITE), fill_obj=fill(NAVY), align=Alignment(horizontal="left", vertical="center", indent=1))
-    ws.row_dimensions[1].height = 36
+    note = (
+        f"Global Vertical  ｜  结汇资料业务信息表 · {template['sheet']}  ｜  默认收款抬头：{template['name']}  ｜  "
+        f"合同账户：{fam['contract_account']}  ｜  发票账户：{fam['invoice_account']}\n"
+        "注意：一笔款对应多个单号时，只填写金额最大的那个单号作为确认单号，并在交给财务时说明各单号对应金额。\n"
+        "填写规则：① A:U 与收款台账列顺序一致，V 列起为生成单证所需补充项（带 * 必填）。"
+        "② 第 1 笔收款填 H 列金额 / J 列日期 + 首笔手续费；同一合同第 2 笔及以后填《收款明细》（含手续费）。"
+        "③ H 列金额为银行水单实际入账（不含手续费）；合同/承诺书金额=收款金额+手续费，发票/确认书金额=收款金额。"
+        "④ 人民币收款（币种 CNY / RMB / 人民币）自动多生成《跨境业务人民币结算收款说明》：海运 222011、空运 222021。"
+    )
+    put(ws, 1, 1, note, font_obj=font(9.5, False, "4A3C2B"), fill_obj=fill(CREAM), align=LEFT_TOP)
+    ws.row_dimensions[1].height = 56
 
-    ws.merge_cells(f"A2:{last_col}2")
-    put(ws, 2, 1, f"工作表：{template['sheet']}     对应抬头：{template['name']}     每行一笔单号     带 * 为必填，灰色表头为选填/留空自动", font_obj=font(10, True, COPPER), fill_obj=fill(CREAM), align=Alignment(horizontal="left", vertical="center", indent=1))
-    ws.row_dimensions[2].height = 24
-
-    ws.merge_cells(f"A4:{last_col}4")
-    put(ws, 4, 1, "固定抬头与收款账户（由系统自动识别，不需要填写；四套模板的账户不同，请勿跨表混用）", font_obj=font(10, True, NAVY), fill_obj=fill("E7ECF1"), align=Alignment(horizontal="left", vertical="center", indent=1), border=BORDER)
-    ws.row_dimensions[4].height = 22
-
-    header_rows = [
-        (5, "卖方抬头（中文）", fam["seller_name_cn"], "卖方抬头（英文）", fam["seller_name_en"]),
-        (6, "合同收款账号", fam["contract_account"], "发票收款账号", fam["invoice_account"]),
-        (7, "开户行", fam["bank_name"], "银行地址", fam["bank_address"]),
-        (8, "承诺书收文对象", fam["commitment_recipient"], "确认书收文对象", fam["confirmation_recipient"]),
-        (9, "SWIFT", fam["swift_code"], "CNAPS / 邮编", f"{fam['cnaps']} / {fam['postcode']}"),
-    ]
-    for r, l1, v1, l2, v2 in header_rows:
-        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
-        put(ws, r, 1, l1, font_obj=font(9, True, NAVY), fill_obj=fill("F2F5F8"), align=Alignment(horizontal="left", vertical="center", indent=1), border=BORDER)
-        put(ws, r, 2, None, border=BORDER)
-        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=16)
-        put(ws, r, 3, v1, font_obj=font(9, False, INK), align=LEFT, border=BORDER)
-        for c in range(4, 17):
-            put(ws, r, c, None, border=BORDER)
-        ws.merge_cells(start_row=r, start_column=17, end_row=r, end_column=18)
-        put(ws, r, 17, l2, font_obj=font(9, True, NAVY), fill_obj=fill("F2F5F8"), align=Alignment(horizontal="left", vertical="center", indent=1), border=BORDER)
-        put(ws, r, 18, None, border=BORDER)
-        ws.merge_cells(start_row=r, start_column=19, end_row=r, end_column=NCOLS)
-        put(ws, r, 19, v2, font_obj=font(9, False, INK), align=LEFT, border=BORDER)
-        for c in range(20, NCOLS + 1):
-            put(ws, r, c, None, border=BORDER)
-        ws.row_dimensions[r].height = 23
-
-    # Group band
-    group_colors = {
-        "单据": "E8EDF3", "业务员": "F3EADF", "客户": "EAF0EC",
-        "运输与货物": "F0ECE4", "金额": "E9EEF5", "确认书": "F3EDE8",
-    }
-    start = 1
-    for i in range(1, NCOLS + 1):
-        cur = FIELDS[i - 1]["group"]
-        nxt = FIELDS[i]["group"] if i < NCOLS else None
-        if nxt != cur:
-            if i > start:
-                ws.merge_cells(start_row=GROUP_ROW, start_column=start, end_row=GROUP_ROW, end_column=i)
-            put(ws, GROUP_ROW, start, cur, font_obj=font(9, True, NAVY), fill_obj=fill(group_colors.get(cur, "EDE9E1")), align=Alignment(horizontal="center", vertical="center"), border=BORDER)
-            for c in range(start + 1, i + 1):
-                put(ws, GROUP_ROW, c, None, fill_obj=fill(group_colors.get(cur, "EDE9E1")), border=BORDER)
-            start = i + 1
-    ws.row_dimensions[GROUP_ROW].height = 20
-
-    # Column headers
-    for idx, field in enumerate(FIELDS, start=1):
-        required = field["required"]
-        label = field["label"]
-        c = put(ws, HEADER_ROW, idx, label, font_obj=font(10, True, WHITE), fill_obj=fill(NAVY if required else OPTIONAL_HEADER), align=CENTER, border=BORDER)
-        if field.get("hint"):
-            cm = Comment(field["hint"], "Global Vertical")
+    # Header row
+    for i, col in enumerate(EXCEL_COLUMNS, start=1):
+        base = col.get("section") == "reference"
+        label = col["label"]
+        c = put(ws, HEADER_ROW, i, label,
+                font_obj=font(9.5, True, WHITE),
+                fill_obj=fill(NAVY if base else BROWN),
+                align=CENTER, border=BORDER)
+        hint = BASE_HINTS.get(col["key"]) or FIELD_BY_KEY[col["key"]].get("hint") or ""
+        if hint:
+            cm = Comment(hint, "Global Vertical")
             cm.width = 300
-            cm.height = 120
+            cm.height = 110
             c.comment = cm
-        ws.column_dimensions[get_column_letter(idx)].width = max(11, min(field.get("width", 16), 42))
-    ws.row_dimensions[HEADER_ROW].height = 46
+        field = FIELD_BY_KEY[col["key"]]
+        if base:
+            width = BASE_WIDTHS.get(col["key"], 16)
+        else:
+            width = max(10, min(field.get("width", 16), 42))
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.row_dimensions[HEADER_ROW].height = 56
+    # Visual boundary before the supplemental block (V column)
+    first_supp = next((i for i, c in enumerate(EXCEL_COLUMNS, start=1) if c.get("section") != "reference"), None)
+    if first_supp:
+        medium = Side(style="medium", color=COPPER)
+        for r in range(1, END_ROW + 1):
+            cell = ws.cell(r, first_supp)
+            b = copy(cell.border)
+            cell.border = Border(left=medium, right=b.right, top=b.top, bottom=b.bottom)
 
-    # Option list sheet references
-    options_sheet = "'填写选项'"
-    list_sources = {
-        "finance_template": f"{options_sheet}!$A$2:$A${1 + len(TEMPLATES)}",
-        "buyer_is_person": f"{options_sheet}!$B$2:$B$3",
-        "currency": f"{options_sheet}!$C$2:$C${1 + len(next(f for f in FIELDS if f['key'] == 'currency')['options'])}",
-        "country_cn": f"{options_sheet}!$D$2:$D${1 + len(CFG['country_map'])}",
-        "country_en": f"{options_sheet}!$E$2:$E${1 + len(CFG['country_map'])}",
-        "destination_label": f"{options_sheet}!$F$2:$F${1 + len(CFG['country_map'])}",
-        "confirm_check": f"{options_sheet}!$G$2:$G$3",
-    }
-    end_row = DATA_START + ROWS - 1
-
-    defaults = {
-        "finance_template": template["name"],
-        "buyer_is_person": "公司" if template["wording"] == "company" else "个人",
-    }
-
-    for f in FIELDS:
-        key = f["key"]
-        rows = list(range(DATA_START, end_row + 1))
-        # Styles for all data cells
-        for r in rows:
-            c = ws.cell(row=r, column=FIELDS.index(f) + 1)
+    # Data rows: styles, defaults, validations
+    for i, col in enumerate(EXCEL_COLUMNS, start=1):
+        key = col["key"]
+        field = FIELD_BY_KEY[key]
+        ftype = field.get("type", "text")
+        for r in range(DATA_START, END_ROW + 1):
+            c = ws.cell(r, i)
             c.border = BORDER
-            c.alignment = LEFT_TOP
-            if f["required"]:
-                c.fill = fill(INPUT)
-            if f["type"] == "date":
+            c.font = font(9.5, False, INK)
+            c.alignment = LEFT
+            if ftype == "date":
                 c.number_format = "yyyy-mm-dd"
-            elif f["type"] == "number":
+            elif ftype == "number":
                 c.number_format = "#,##0.00"
             else:
-                # Keep IDs / phones / codes as text so Excel/WPS never turns an
-                # 18-digit ID into scientific notation or drops leading zeros.
                 c.number_format = "@"
-        # Data validation by column
-        if key in list_sources:
-            dv = DataValidation(type="list", formula1=list_sources[key], allow_blank=True, showErrorMessage=True)
-            dv.error = "请从下拉列表中选择。"
-            dv.errorTitle = "请选择有效值"
+            # H/J highlighted as the first receipt (the rest go to 收款明细)
+            if key in ("received_amount", "payment_date"):
+                c.fill = fill("FFF8E8")
+
+    # Defaults for every row: receipt title, transport mode, customer type.
+    prefill = {
+        "finance_template": template["name"],
+        "transport_mode": CNY_CONFIG.get("default_transport_mode", "海运"),
+        "buyer_is_person": "公司" if template["wording"] == "company" else "个人",
+    }
+    for key, value in prefill.items():
+        ci = next(i for i, c in enumerate(EXCEL_COLUMNS, start=1) if c["key"] == key)
+        for r in range(DATA_START, END_ROW + 1):
+            cell = ws.cell(r, ci, value)
+            cell.font = font(9.5, False, "4D5C69")
+            cell.fill = fill("EEF2F5")
+
+    # Data validations
+    ranges = {
+        "finance_template": f"'填写选项'!$A$2:$A${1 + len(TEMPLATES)}",
+        "buyer_is_person": "'填写选项'!$B$2:$B$3",
+        "currency": "'填写选项'!$C$2:$C$11",
+        "country": f"'填写选项'!$D$2:$D${1 + len(COUNTRY_MAP)}",
+        "transport_mode": "'填写选项'!$E$2:$E$3",
+        "confirm_check": "'填写选项'!$F$2:$F$3",
+    }
+    for key, formula in ranges.items():
+        ci = next(i for i, c in enumerate(EXCEL_COLUMNS, start=1) if c["key"] == key)
+        dv = DataValidation(type="list", formula1=formula, allow_blank=True, showErrorMessage=True)
+        dv.error = "请从下拉列表中选择。"
+        dv.errorTitle = "请选择有效值"
+        dv.showInputMessage = False
+        if key == "country":
+            dv.error = "建议从下拉选择国家；也可保留银行水单上的中文/英文/代码（如 AUS、AU、Australia）。"
+            dv.errorStyle = "warning"
+        else:
             dv.errorStyle = "stop"
-            dv.showInputMessage = False
-            ws.add_data_validation(dv)
-            dv.add(f"{get_column_letter(FIELDS.index(f) + 1)}{DATA_START}:{get_column_letter(FIELDS.index(f) + 1)}{end_row}")
-        elif f["type"] == "number":
-            dv = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True, showErrorMessage=True)
-            dv.error = "金额请填写不小于 0 的纯数字，不要带币种符号。"
-            dv.errorTitle = "金额格式"
-            ws.add_data_validation(dv)
-            dv.add(f"{get_column_letter(FIELDS.index(f) + 1)}{DATA_START}:{get_column_letter(FIELDS.index(f) + 1)}{end_row}")
+        ws.add_data_validation(dv)
+        letter = get_column_letter(ci)
+        dv.add(f"{letter}{DATA_START}:{letter}{END_ROW}")
 
-    # Prefill per-row title / customer type so the app can auto-detect even on unchanged rows.
-    tpl_col = FIELDS.index(next(f for f in FIELDS if f["key"] == "finance_template")) + 1
-    ctype_col = FIELDS.index(next(f for f in FIELDS if f["key"] == "buyer_is_person")) + 1
-    for r in range(DATA_START, end_row + 1):
-        ws.cell(row=r, column=tpl_col, value=template["name"])
-        ws.cell(row=r, column=tpl_col).font = font(9, False, INK)
-        ws.cell(row=r, column=ctype_col, value=defaults["buyer_is_person"])
-        ws.cell(row=r, column=ctype_col).font = font(9, False, INK)
-        ws.row_dimensions[r].height = 24
+    for r in range(DATA_START, END_ROW + 1):
+        ws.row_dimensions[r].height = 21
 
-    if sample:
-        row = DATA_START
-        for f in FIELDS:
-            key = f["key"]
-            val = sample.get(key)
-            if val is None or val == "":
+    # Sample rows
+    for idx, sample in enumerate(samples):
+        r = DATA_START + idx
+        for ci, col in enumerate(EXCEL_COLUMNS, start=1):
+            val = sample_cell(sample, col)
+            if val is None:
                 continue
-            col = FIELDS.index(f) + 1
-            cell = ws.cell(row=row, column=col)
-            if f["type"] == "number":
-                cell.value = float(val)
-            elif f["type"] == "date":
-                try:
-                    cell.value = datetime.strptime(str(val), "%Y-%m-%d")
-                except ValueError:
-                    cell.value = str(val)
-            else:
-                cell.value = val
-            cell.font = font(9, False, INK)
+            cell = ws.cell(r, ci, val)
+            if isinstance(val, datetime):
+                cell.number_format = "yyyy-mm-dd"
+            elif isinstance(val, float):
+                cell.number_format = "#,##0.00"
+            cell.font = font(9.5, False, INK)
+            cell.fill = fill("FFFFFF")
 
-    ws.freeze_panes = f"A{DATA_START}"
-    ws.auto_filter.ref = f"A{HEADER_ROW}:{last_col}{end_row}"
-    ws.sheet_view.zoomScale = 85
+    ws.freeze_panes = "A3"
+    ws.auto_filter.ref = f"A{HEADER_ROW}:{last_col}{END_ROW}"
+    ws.sheet_view.zoomScale = 75
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.orientation = "landscape"
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
-    ws.print_title_rows = f"1:{HEADER_ROW}"
+    ws.print_title_rows = "1:2"
     try:
         ws.sheet_properties.tabColor = template["accent"]
     except Exception:
         pass
+    return ws
+
+
+# ---------------------------------------------------------------------------
+# Extra receipts sheet (2nd onward)
+# ---------------------------------------------------------------------------
+def build_payment_sheet(wb, samples=None):
+    samples = samples or []
+    ws = wb.create_sheet(PAYMENT_NAME)
+    ws.sheet_view.showGridLines = False
+    note = (
+        f"{PAYMENT_NAME}  ｜  {PAYMENT_SHEET.get('note', '')}  ｜  "
+        "每行一笔；合同订单号必须与主表完全一致。承诺书/确认书和人民币收款说明会逐笔列出日期与金额并显示合计。"
+    )
+    ws.merge_cells("A1:F1")
+    put(ws, 1, 1, note, font_obj=font(9.5, False, "4A3C2B"), fill_obj=fill(CREAM), align=LEFT_TOP)
+    ws.row_dimensions[1].height = 32
+    for i, col in enumerate(PAYMENT_COLUMNS, start=1):
+        put(ws, HEADER_ROW, i, col["label"], font_obj=font(10, True, WHITE), fill_obj=fill(NAVY), align=CENTER, border=BORDER)
+        ws.column_dimensions[get_column_letter(i)].width = [24, 30, 26, 30][i - 1] if i <= 4 else 16
+        hint = {
+            "contract_no": "必须与主表 C 列合同订单号一致。",
+            "payment_date": "第 2 笔及以后收款的到账日期（银行水单日期）。",
+            "received_amount": "第 2 笔及以后收款的金额（银行水单实际入账，不含手续费）。",
+            "first_payment_fee": "第 2 笔及以后收款对应的手续费；合同/承诺书金额=收款金额+手续费。",
+        }.get(col["key"], "")
+        if hint:
+            cm = Comment(hint, "Global Vertical")
+            cm.width = 280
+            cm.height = 90
+            ws.cell(HEADER_ROW, i).comment = cm
+    ws.row_dimensions[HEADER_ROW].height = 42
+    for r in range(DATA_START, END_ROW + 1):
+        for i, col in enumerate(PAYMENT_COLUMNS, start=1):
+            c = ws.cell(r, i)
+            c.border = BORDER
+            c.font = font(9.5, False, INK)
+            c.alignment = LEFT
+            if col["key"] == "payment_date":
+                c.number_format = "yyyy-mm-dd"
+            elif col["key"] in ("received_amount", "first_payment_fee"):
+                c.number_format = "#,##0.00"
+            else:
+                c.number_format = "@"
+        ws.row_dimensions[r].height = 21
+
+    # sample extra payments, in order
+    r = DATA_START
+    for sample in samples:
+        for p in sample_payments(sample)[1:]:
+            if not p.get("date") and (p.get("amount") in ("", None)):
+                continue
+            ws.cell(r, 1, sample.get("contract_no", ""))
+            try:
+                ws.cell(r, 2, datetime.strptime(str(p["date"]), "%Y-%m-%d"))
+            except (KeyError, ValueError):
+                ws.cell(r, 2, p.get("date", ""))
+            try:
+                ws.cell(r, 3, float(p["amount"]))
+            except (KeyError, TypeError, ValueError):
+                ws.cell(r, 3, p.get("amount", ""))
+            if len(PAYMENT_COLUMNS) >= 4:
+                try:
+                    ws.cell(r, 4, float(p.get("fee", 0) or 0))
+                except (TypeError, ValueError):
+                    ws.cell(r, 4, p.get("fee", 0) or 0)
+            r += 1
+
+    ws.freeze_panes = "A3"
+    ws.auto_filter.ref = f"A{HEADER_ROW}:C{END_ROW}"
+    ws.sheet_view.zoomScale = 100
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.print_title_rows = "1:2"
     return ws
 
 
@@ -274,36 +416,41 @@ def build_order_sheet(wb, template, sample=None):
 def build_options_sheet(wb):
     ws = wb.create_sheet("填写选项")
     ws.sheet_view.showGridLines = False
-    headers = ["收款抬头", "客户类型", "币种", "客户国家（中文）", "客户国家（英文）", "目的地代码", "确认书勾选"]
+    headers = ["收款抬头", "客户类型", "币种", "国家（银行水单为准）", "运输方式", "确认书勾选"]
+    widths = [28, 15, 12, 22, 12, 16]
     for i, h in enumerate(headers, start=1):
         put(ws, 1, i, h, font_obj=font(10, True, WHITE), fill_obj=fill(NAVY), align=CENTER, border=BORDER)
-        ws.column_dimensions[get_column_letter(i)].width = 26 if i == 1 else 18
+        ws.column_dimensions[get_column_letter(i)].width = widths[i - 1]
     for i, t in enumerate(TEMPLATES, start=2):
         put(ws, i, 1, t["name"], font_obj=font(10), border=BORDER)
     for i, v in enumerate(["公司", "个人"], start=2):
         put(ws, i, 2, v, font_obj=font(10), border=BORDER)
-    currencies = next(f for f in FIELDS if f["key"] == "currency")["options"]
+    currencies = FIELD_BY_KEY["currency"]["options"]
     for i, v in enumerate(currencies, start=2):
         put(ws, i, 3, v, font_obj=font(10), border=BORDER)
-    for i, m in enumerate(CFG["country_map"], start=2):
+    for i, m in enumerate(COUNTRY_MAP, start=2):
         put(ws, i, 4, m["cn"], font_obj=font(10), border=BORDER)
-        put(ws, i, 5, m["en"], font_obj=font(10), border=BORDER)
-        put(ws, i, 6, m["code"], font_obj=font(10), border=BORDER)
+    for i, v in enumerate(FIELD_BY_KEY["transport_mode"]["options"], start=2):
+        put(ws, i, 5, v, font_obj=font(10), border=BORDER)
     for i, v in enumerate(["一致", "不一致"], start=2):
-        put(ws, i, 7, v, font_obj=font(10), border=BORDER)
-    note_col = 9
-    ws.merge_cells(start_row=1, start_column=note_col, end_row=1, end_column=note_col + 1)
-    put(ws, 1, note_col, "说明", font_obj=font(10, True, NAVY), fill_obj=fill(CREAM_2), align=LEFT, border=BORDER)
-    ws.merge_cells(start_row=2, start_column=note_col, end_row=8, end_column=note_col + 1)
+        put(ws, i, 6, v, font_obj=font(10), border=BORDER)
+
+    ws.merge_cells("H1:I1")
+    put(ws, 1, 8, "说明", font_obj=font(10, True, NAVY), fill_obj=fill(CREAM_2), align=LEFT, border=BORDER)
+    ws.merge_cells("H2:I12")
     put(
-        ws, 2, note_col,
-        "此表仅用于下拉选项，不需要填写业务数据。\n\n"
-        "• 客户国家（中文/英文）与目的地代码必须互相对应。\n"
-        "• 客户类型决定承诺书措辞：公司客户带负责人签字条款，个人客户不带。\n"
-        "• 收款抬头对应四套我司收款主体，系统会按该列自动匹配卖方抬头和收款账户。\n"
-        "• 如需新增国家，直接在下面对应列补充即可。",
+        ws, 2, 8,
+        "此表仅作为主表下拉选项的数据源，不需要填写业务数据。\n\n"
+        "• 国家可用中文名、英文名或 ISO 代码（如 澳大利亚 / Australia / AUS / AU），系统会自动换算。\n"
+        "• 客户类型决定承诺书写法：公司→带负责人签字条款；个人→不带该条款。\n"
+        "• 运输方式对应人民币收款说明的国际收支编码：海运 222011，空运 222021。\n"
+        "• 币种选 CNY（或直接填 人民币 / RMB）会额外生成《跨境业务人民币结算收款说明》。\n"
+        "• 收款抬头决定整行使用哪一套我司卖方抬头、合同/发票账户和统一社会信用代码。\n"
+        "• 请勿删除/重命名本工作表，否则主表下拉列表会失效。",
         font_obj=font(9, False, MUTED), align=LEFT_TOP, border=BORDER, fill_obj=fill(CREAM),
     )
+    ws.column_dimensions["H"].width = 22
+    ws.column_dimensions["I"].width = 36
     ws.row_dimensions[1].height = 26
     for r in range(2, 15):
         ws.row_dimensions[r].height = 22
@@ -311,137 +458,148 @@ def build_options_sheet(wb):
 
 
 # ---------------------------------------------------------------------------
-# Instructions sheet
+# Instructions
 # ---------------------------------------------------------------------------
 def build_instructions_sheet(wb):
     ws = wb.create_sheet("使用说明", 0)
     ws.sheet_view.showGridLines = False
-    widths = [11, 25, 28, 22, 22, 62]
+    widths = [13, 24, 29, 22, 22, 22, 58]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
+    NC = 7
 
-    ws.merge_cells("A1:F1")
-    put(ws, 1, 1, "Global Vertical  ·  结汇资料业务信息表（Excel 模板）", font_obj=font(20, True, WHITE), fill_obj=fill(NAVY), align=Alignment(horizontal="left", vertical="center", indent=1))
-    ws.row_dimensions[1].height = 46
-    ws.merge_cells("A2:F2")
-    put(ws, 2, 1, "业务只填写本表；财务把本表上传到结汇资料批量工作台，一键生成并导出 ZIP。", font_obj=font(11, True, COPPER), fill_obj=fill(CREAM), align=Alignment(horizontal="left", vertical="center", indent=1))
-    ws.row_dimensions[2].height = 28
-    ws.merge_cells("A3:F3")
-    put(ws, 3, 1, f"网页地址：{WEB_URL}     版本：v1.0     生成日期：2026-12-23", font_obj=font(10, False, MUTED), align=Alignment(horizontal="left", vertical="center", indent=1))
-    ws.row_dimensions[3].height = 22
+    ws.merge_cells(f"A1:{get_column_letter(NC)}1")
+    put(ws, 1, 1, "Global Vertical · 结汇资料业务信息表（收款台账版）", font_obj=font(20, True, WHITE), fill_obj=fill(NAVY), align=Alignment(horizontal="left", vertical="center", indent=1))
+    ws.row_dimensions[1].height = 44
+    ws.merge_cells(f"A2:{get_column_letter(NC)}2")
+    put(ws, 2, 1, "A:U 按你提供的《美金结汇资料推进（收款一组）》台账格式；V 列起补齐生成结汇单证所需内容；多笔收款与人民币收款说明已内置。", font_obj=font(10.5, True, COPPER), fill_obj=fill(CREAM), align=Alignment(horizontal="left", vertical="center", indent=1))
+    ws.row_dimensions[2].height = 26
+    ws.merge_cells(f"A3:{get_column_letter(NC)}3")
+    put(ws, 3, 1, f"网页地址：{WEB_URL}      版本：{VERSION}", font_obj=font(9.5, False, MUTED), align=Alignment(horizontal="left", vertical="center", indent=1))
+    ws.row_dimensions[3].height = 21
 
     r = 5
-    section_title(ws, r, "一、使用流程（只需要单向填写，不再需要业务端/财务端互相切换）", 6)
-    r += 1
+    section_title(ws, r, "一、使用流程（业务只需填写 Excel；财务只用一个网页）", NC); r += 1
     steps = [
-        ("1", "业务填写", "在下方四个工作表中，按单号逐行填写必填项；不同收款抬头请填在对应工作表。模板已预置每行“收款抬头”，也可以在下拉中改。"),
-        ("2", "交给财务", "业务只需把填好的同一个 Excel 文件交给财务；无需登录业务系统，也无需逐笔上传附件。"),
-        ("3", "财务上传", "财务打开网页，上传 Excel；可一次拖入多个业务员各自填好的 Excel，系统合并为同一批，自动读取所有工作表、逐行识别收款抬头，生成六份单证并校验。"),
-        ("4", "预览修改", "点击任一单号查看六份资料；修改字段后保存，系统立即重新生成；确认无误可标记“已核对”。"),
-        ("5", "批量导出", "按业务员筛选后一键导出该业务员全部单号的 ZIP；每个单号一个文件夹，含六份资料及单证信息。"),
+        ("1", "业务填写", "在四张收款抬头工作表中按单号逐行填写；A:U 按原收款台账格式，V 列起为单证补充项（带 * 必填）。"),
+        ("2", "多笔收款", "每单第 1 笔款填主表 H 列（金额，不含手续费）、J 列（日期）、补充区“手续费（第1笔）”；同一合同第 2 笔及以后填《收款明细》（合同订单号必须一致，金额不含手续费，手续费另填）。"),
+        ("3", "交给财务", "业务只把填好的 Excel 交给财务；一张或多张业务工作表都可一次交给财务。"),
+        ("4", "财务上传", "财务打开网页，拖入一个或多个 Excel；系统自动按工作表 + 每行收款抬头识别、合并所有单号与多笔收款。"),
+        ("5", "核对导出", "逐单预览六份单证（人民币多一份收款说明），可修改保存新版本；按业务员批量导出 ZIP。"),
     ]
     for num, title_txt, desc in steps:
-        put(ws, r, 1, num, font_obj=font(13, True, WHITE), fill_obj=fill(COPPER), align=CENTER, border=BORDER)
+        put(ws, r, 1, num, font_obj=font(12, True, WHITE), fill_obj=fill(COPPER), align=CENTER, border=BORDER)
         put(ws, r, 2, title_txt, font_obj=font(10, True, NAVY), fill_obj=fill(CREAM), align=LEFT, border=BORDER)
-        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=6)
+        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=NC)
         put(ws, r, 3, desc, font_obj=font(10, False, INK), align=LEFT, border=BORDER)
-        ws.row_dimensions[r].height = 34
+        ws.row_dimensions[r].height = 32
         r += 1
 
     r += 1
-    section_title(ws, r, "二、四套收款抬头与收款账户（系统内置，生成单证时自动带入，业务不需要填写）", 6)
-    r += 1
-    head = ["工作表", "收款抬头（下拉值）", "卖方抬头", "合同收款账号", "发票收款账号", "银行信息（自动带入）"]
+    section_title(ws, r, "二、四套收款抬头与收款账户（系统内置，生成时自动带入；业务无需填写）", NC); r += 1
+    head = ["工作表", "收款抬头（下拉值）", "卖方抬头", "合同收款账号", "发票收款账号", "统一社会信用代码", "银行信息（自动带入）"]
     for i, h in enumerate(head, start=1):
-        put(ws, r, i, h, font_obj=font(10, True, WHITE), fill_obj=fill(NAVY_SOFT), align=CENTER, border=BORDER)
+        put(ws, r, i, h, font_obj=font(9.5, True, WHITE), fill_obj=fill(NAVY_2), align=CENTER, border=BORDER)
     r += 1
     for t in TEMPLATES:
         fam = FAMILIES[t["family"]]
         put(ws, r, 1, t["sheet"], font_obj=font(10, True, COPPER), fill_obj=fill(CREAM), align=CENTER, border=BORDER)
         put(ws, r, 2, t["name"], font_obj=font(10, True, NAVY), border=BORDER, align=LEFT)
-        put(ws, r, 3, f"{fam['seller_name_cn']}\n{fam['seller_name_en']}", font_obj=font(9, False, INK), border=BORDER, align=LEFT)
-        put(ws, r, 4, fam["contract_account"], font_obj=font(9, True, INK), border=BORDER, align=LEFT)
-        put(ws, r, 5, fam["invoice_account"], font_obj=font(9, True, INK), border=BORDER, align=LEFT)
-        put(ws, r, 6, f"{fam['bank_name']}\nSWIFT: {fam['swift_code']}  CNAPS: {fam['cnaps']}  邮编: {fam['postcode']}\n确认书: {fam['confirmation_recipient']}；承诺书: {fam['commitment_recipient']}", font_obj=font(9, False, INK), border=BORDER, align=LEFT)
-        ws.row_dimensions[r].height = 72
+        put(ws, r, 3, f"{fam['seller_name_cn']}\n{fam['seller_name_en']}", font_obj=font(9), border=BORDER, align=LEFT)
+        put(ws, r, 4, fam["contract_account"], font_obj=font(9, True), border=BORDER, align=LEFT)
+        put(ws, r, 5, fam["invoice_account"], font_obj=font(9, True), border=BORDER, align=LEFT)
+        put(ws, r, 6, fam.get("unified_social_credit_code", ""), font_obj=font(9, True), border=BORDER, align=LEFT)
+        put(ws, r, 7, f"{fam['bank_name']}\nSWIFT: {fam['swift_code']}  CNAPS: {fam['cnaps']}  邮编: {fam['postcode']}\n确认书: {fam['confirmation_recipient']}；承诺书: {fam['commitment_recipient']}", font_obj=font(9), border=BORDER, align=LEFT)
+        ws.row_dimensions[r].height = 64
         r += 1
-    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
-    put(ws, r, 1, "自查说明：以上抬头与账户已按四个参考压缩包核对。参考样例“环球发票”的账户名曾误印为 CHANGSHA ZAOYI...，生成时系统按实际收款主体纠正为 Changsha Global Walker...；环球合同账户 431302888013002600913、发票账户 431899991010004221226 分别带入对应单据。", font_obj=font(9, False, COPPER), fill_obj=fill(CREAM), align=LEFT, border=BORDER)
-    ws.row_dimensions[r].height = 42
+    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=NC)
+    put(ws, r, 1,
+        "自查说明：卖方/账户按四个参考压缩包核对；环球合同账户 431302888013002600913、发票账户 431899991010004221226，"
+        "参考样例环球发票账户名误印为 CHANGSHA ZAOYI...，生成时强制按实际收款主体纠正为 Changsha Global Walker...。"
+        "统一社会信用代码：造谊 91430105MA4L18LP9E 来自你给的人民币收款说明样例；环球 91430105MADBD6TW45 来自公开工商信息，请财务复核。",
+        font_obj=font(9, False, COPPER), fill_obj=fill(CREAM), align=LEFT, border=BORDER)
+    ws.row_dimensions[r].height = 44
     r += 2
 
-    section_title(ws, r, "三、每个工作表怎么填（必读）", 6)
-    r += 1
+    section_title(ws, r, "三、每个工作表怎么填（必读）", NC); r += 1
     rules = [
-        "每行 = 一笔单号（一个合同号）；同一业务员的多笔单号写在同一张表的连续行或任意空行，系统按 Excel 行顺序生成，不会重排。",
-        "四个工作表分别是：造谊-公司、造谊-个人、环球-个人、环球-公司。不同抬头请写在对应工作表；每行“收款抬头”列已预填本表模板。",
-        "第 13 行是表头，第 14 行起是数据区（每表预留 200 行）；不要修改表头、固定抬头区和工作表名称。",
-        "表头带 * 的列必填；灰色表头可留空，系统自动取默认值：发票号/提单号=合同号，业务员英文名=业务员，唛头=N/M，最终目的地=目的港，付款人=客户名称，确认书相对方=客户名称，确认书勾选=一致。",
-        "客户类型（公司/个人）决定承诺书措辞：公司客户包含“付款公司没有公章、由负责人签字”的条款；个人客户不包含该条款。请按实际付款方填写。",
-        "日期请用 2026-12-18 这类格式（单元格已设日期格式）；付款日期是实际收款日，出具日期是承诺书/确认书落款日，开船日期与提单签发日期可同日也可不同。",
-        "金额请填纯数字，不要带 USD 或逗号；币种单独填。合同/发票金额用于发票和合同，实际到账金额用于承诺书和确认书，两者可以不同。",
-        "客户国家（中文）、客户国家（英文）、目的地代码三项必须互相匹配（见“填写选项”工作表）；如目的国不在下拉列表中，可补充到“填写选项”。",
-        "客户类型、客户国家三项、收款抬头、确认书勾选都能下拉选择。收款抬头改选其他模板时，系统按该行抬头切换卖方和账户，仍以收款抬头列为准。",
-        "品名、包装数量、毛重、体积、唛头、船名航次、起运港、目的港会同时带入发票、合同、提单、装箱单；如一个单号含多种货物，请按报关/提单合并口径填写在同一行，避免拆行导致多套单证。",
-        "不要插入图片、合并数据行或删除列；如误删表头，请重新下载模板。修改后保存为 .xlsx（不要另存为 .xls 或 .csv）。",
+        "每行 = 一笔订单/合同；同一合同多笔收款不要复制整行。第 1 笔填主表 H 列金额（银行水单实际入账，不含手续费）、J 列日期和补充区“手续费（第1笔）”；第 2 笔及以后统一填《收款明细》工作表，系统把所有行按合同订单号、填写顺序合并。",
+        "《收款明细》每行一笔：合同订单号必须与主表 C 列完全一致，填第 2 笔及以后的收款日期、收款金额和手续费。第 1 笔不要重复填进《收款明细》，否则会重复计算。",
+        "【一笔款多个单号】按业务确认：只填写金额最大的那个单号作为确认单号；业务交给财务时说明各单号对应金额。系统只按填写的单号生成资料，不会拆分一笔款。",
+        "【手续费】H 列 /《收款明细》的“收款金额”均为银行水单实际入账、不含手续费。手续费填在“手续费（第1笔）”或明细行“手续费”列：合同/承诺书用含手续费金额 = 收款金额 + 手续费；发票/确认书用不含手续费金额 = 收款金额；人民币收款说明按不含手续费金额合计。没有手续费可留空。",
+        "【多笔收款】承诺书会写“收到 XX 于 12月18日付的一笔款 RMB19219 和于 12月18日付的一笔款 RMB49935，合计 RMB69154”（有手续费时为含手续费金额）；款项性质确认书逐笔列明日期/不含手续费金额/汇款人，并显示合计；人民币收款说明在备注逐笔列示。",
+        "【自动金额】H 列只是第 1 笔，不是合计。到账合计由系统汇总所有收款；合同/承诺书金额自动=收款+手续费，发票/确认书金额自动=收款。无需另填合同/发票金额。",
+        "币种：人民币收款在 I 列填 CNY（或 RMB / 人民币）；系统按“收款币种=人民币”额外生成《跨境业务人民币结算收款说明》，单证中人民币显示 RMB。其他币种不生成该说明。",
+        "运输方式（L 列）填“海运”或“空运”：人民币收款说明的国际收支编码自动为 海运 222011 / 空运 222021。旧版没有 L 列的 Excel 自动默认海运。",
+        "国家（F 列）可填中文名、英文名或国家代码（如 澳大利亚 / Australia / AUS / AU），系统自动换算合同/确认书/目的地代码；下拉只作建议。",
+        "数量（P 列）就是单证里的包装数量，建议写 62 CTNS；毛重（Q 列）、体积（R 列）可只填数字或带单位，系统统一为 KGS / CBM。箱单 N.W 按你的要求留空，不填。",
+        "【英文发票】合同/发票为英文单证：货品名称建议直接填英文；如 O 列含中文，必须在补充区“英文品名”填英文。业务员英文名可留空，系统把中文姓名自动转拼音；发票 SHIPPER ATTN 与承诺书负责人均为 K 列负责人（中文自动转拼音）。款项性质确认书的汇款人取水单付款人（补充区“付款人名称”，留空=客户付款名称），不取发票 ATTN。",
+        "【承诺书】正文不再分段；负责人=发票 ATTN；因付款公司没有公章时只写“付款公司没有公章”，不再写具体付款公司名称；承诺书落款日期=上传/处理当天（不是“确认书出具日期”）。确认书落款日期仍用“确认书出具日期”。",
+        "带 * 的列必填；无 * 列可留空自动：发票号/提单号=合同订单号；业务员英文名=业务员拼音；负责人=客户付款名称；付款人=客户付款名称；确认书相对方=客户名称；最终目的地=目的港；唛头=N/M；确认书勾选=一致。",
+        "V 列“收款抬头”默认已预填本表模板；若要同一张表里混用其他抬头，可在该行下拉改用其他抬头，系统按该行抬头切换卖方、账户和统一社会信用代码（网页会提示核对）。",
+        "请不要修改第 2 行表头、工作表名称；如需新增月度文件，复制整个工作簿，保持四个收款抬头工作表名称不变。不要合并数据行；不要另存为 .xls / .csv。",
+        "网页生成和导出的都是参考包原本的 Word / Excel 格式（xlsx / docx），不生成 PDF；不带公司 Logo、不带页眉，便于后续修改和盖章。ZIP 中每个单号一个文件夹。",
     ]
     for i, rule in enumerate(rules, start=1):
-        put(ws, r, 1, i, font_obj=font(10, True, COPPER), align=Alignment(horizontal="center", vertical="top"), border=BORDER)
-        ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=6)
-        put(ws, r, 2, rule, font_obj=font(10, False, INK), align=LEFT_TOP, border=BORDER)
-        ws.row_dimensions[r].height = 29 if len(rule) < 70 else 44
+        put(ws, r, 1, i, font_obj=font(9.5, True, COPPER), align=Alignment(horizontal="center", vertical="top"), border=BORDER)
+        ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=NC)
+        put(ws, r, 2, rule, font_obj=font(9.5, False, INK), align=LEFT_TOP, border=BORDER)
+        # two-column merged region is ~177 character-units wide; Chinese takes ~2 units
+        lines = max(1, (len(rule) + 78) // 79)
+        ws.row_dimensions[r].height = max(28, lines * 16 + 8)
         r += 1
     r += 1
 
-    section_title(ws, r, "四、字段清单（按工作表列顺序，共 " + str(NCOLS) + " 项）", 6)
+    section_title(ws, r, "四、字段清单（按工作表示列顺序，共 " + str(NCOLS) + " 列）", NC); r += 1
+    for i, h in enumerate(["列", "列名", "是否必填", "填写说明 / 自动规则"], start=1):
+        put(ws, r, i, h, font_obj=font(9.5, True, WHITE), fill_obj=fill(NAVY_2), align=CENTER, border=BORDER)
+    ws.merge_cells(start_row=r, start_column=4, end_row=r, end_column=NC)
     r += 1
-    for i, h in enumerate(["序号", "列名", "是否必填", "填写说明 / 自动规则", "", ""], start=1):
-        if i <= 4:
-            put(ws, r, i, h, font_obj=font(10, True, WHITE), fill_obj=fill(NAVY_SOFT), align=CENTER, border=BORDER)
-    ws.merge_cells(start_row=r, start_column=4, end_row=r, end_column=6)
-    r += 1
-    for i, f in enumerate(FIELDS, start=1):
-        put(ws, r, 1, i, font_obj=font(9, False, MUTED), align=CENTER, border=BORDER)
-        put(ws, r, 2, f["label"], font_obj=font(9, True, NAVY), align=LEFT, border=BORDER)
-        needed = "必填" if f["required"] else "选填/自动"
-        put(ws, r, 3, needed, font_obj=font(9, True, COPPER if f["required"] else MUTED), align=CENTER, border=BORDER)
-        ws.merge_cells(start_row=r, start_column=4, end_row=r, end_column=6)
-        put(ws, r, 4, f.get("hint") or ("必填。" if f["required"] else "选填。"), font_obj=font(9, False, INK), align=LEFT, border=BORDER)
-        ws.row_dimensions[r].height = 27
+    for idx, col in enumerate(EXCEL_COLUMNS, start=1):
+        key = col["key"]
+        hint = BASE_HINTS.get(key) or FIELD_BY_KEY[key].get("hint") or ("必填。" if col.get("required") else "选填。")
+        put(ws, r, 1, f"{get_column_letter(idx)} 列", font_obj=font(9, False, MUTED), align=CENTER, border=BORDER)
+        put(ws, r, 2, col["label"], font_obj=font(9, True, NAVY), align=LEFT, border=BORDER)
+        put(ws, r, 3, "必填" if col.get("required") else "选填/自动", font_obj=font(9, True, COPPER if col.get("required") else MUTED), align=CENTER, border=BORDER)
+        ws.merge_cells(start_row=r, start_column=4, end_row=r, end_column=NC)
+        put(ws, r, 4, hint, font_obj=font(9, False, INK), align=LEFT, border=BORDER)
+        lines = max(1, (len(hint) + 55) // 56)
+        ws.row_dimensions[r].height = max(26, lines * 14 + 8)
         r += 1
     r += 1
 
-    section_title(ws, r, "五、导出的 ZIP 里有什么", 6)
-    r += 1
+    section_title(ws, r, "五、导出的 ZIP 里有什么", NC); r += 1
     zip_items = [
-        ("文件夹", "每个单号一个文件夹：业务员姓名 / 合同号_客户名称 /（单号导出时直接是 合同号_客户名称 /）。"),
-        ("六份单证", "形式发票 PI（xlsx）、销售合同（docx）、承诺书（docx）、款项性质确认书（docx）、提单（xlsx）、装箱单（docx）。"),
-        ("命名规则", "合同号_单证名称_金额币种_v1.扩展名，例如 WKLEILA261211_形式发票PI_2054USD_v1.xlsx。"),
-        ("单证信息", "单证信息.txt：逐项列出全部字段（含收款抬头、收款账号、客户、货物、日期、业务员等），便于核对与留档。"),
-        ("批量导出", "在网页按业务员筛选后导出，ZIP 名称为 结汇资料_业务员_单数_日期.zip；可一次导出多个业务员，按业务员分文件夹。"),
+        ("文件夹", "每个单号一个文件夹：业务员姓名 / 合同订单号_客户名称 /（单号导出时直接是 合同订单号_客户名称 /）。"),
+        ("六份基本单证", "形式发票 PI（xlsx）、销售合同（docx）、承诺书（docx）、款项性质确认书（docx）、提单（xlsx）、装箱单（docx）——全部保持原本 Office 格式，不生成 PDF。"),
+        ("版本/金额口径", "合同与承诺书用含手续费金额；发票、确认书、提单、装箱单用不含手续费金额。承诺书正文为单段；承诺书日期=上传当天；确认书日期=确认书出具日期。所有单证均不带公司 Logo 和页眉。"),
+        ("人民币补充单证", "收款币种为人民币时，另加《跨境业务人民币结算收款说明》（docx）：收款日期=第1笔收款日期；收款金额合计/无货物报关/服务贸易金额=不含手续费合计；国际收支编码 海运 222011 / 空运 222021；多笔款在备注逐笔列明。"),
+        ("命名规则", "合同订单号_单证名称_金额币种_v1.扩展名；合同/承诺书金额含手续费，其余按不含手续费。例如 WKCNY26122401_承诺书_69154RMB_v1.docx。"),
+        ("单证信息", "单证信息.txt：逐项列出全部字段；有人民币补丁、手续费或多笔收款时，会另列不含手续费/手续费/含手续费金额、收款明细、运输方式、国际收支编码等。"),
+        ("批量导出", "按业务员筛选后导出该业务员全部单号；可一次拖入多个 Excel 合并后按业务员导出。"),
     ]
     for k, v in zip_items:
         put(ws, r, 1, "", align=CENTER, border=BORDER)
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
         put(ws, r, 1, k, font_obj=font(10, True, NAVY), fill_obj=fill(CREAM), align=LEFT, border=BORDER)
-        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=6)
-        put(ws, r, 3, v, font_obj=font(10, False, INK), align=LEFT, border=BORDER)
-        ws.row_dimensions[r].height = 32
+        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=NC)
+        put(ws, r, 3, v, font_obj=font(9.5, False, INK), align=LEFT, border=BORDER)
+        ws.row_dimensions[r].height = 36
         r += 1
     r += 1
 
-    section_title(ws, r, "六、参考压缩包自查与版本信息", 6)
-    r += 1
+    section_title(ws, r, "六、参考来源与版本信息", NC); r += 1
     notes = [
-        "参考来源：1.造谊收款为公司模版.rar、2.造谊收款为个人模版.rar、4.环球收款为个人模版.rar、4.环球收款为公司模版.rar。每套各 6 份：PI、合同、承诺书、款项性质确认书、提单、装箱单。",
-        "六份单证的全部可变字段均已在上述字段清单中覆盖；没有字段需要业务在网页中另行补录。",
-        "输出文本统一为 UTF-8 与 Office Open XML 标准格式；文件名保留中文单证名、单号与金额，Excel、WPS 打开不乱码。",
-        "版本：v1.0（2026-12-23）。修改本模板前请先备份；如需新增字段请同步更新网页。",
+        "版式参考：E:\\结汇资料\\参考数据\\美金结汇资料推进（收款一组）.xlsx（A:U 列顺序与列名）。必填字段参考：四个收款抬头压缩包中的六份结汇单证。",
+        "人民币补丁来源：E:\\结汇资料\\参考数据\\跨境业务人民币结算收款说明.doc。该表仅有 CNY 单证触发；收款人名称/统一社会信用代码按收款抬头自动带入。",
+        "运输方式与国际收支编码：海运 222011，空运 222021。",
+        "2026-12-24 补丁：手续费（合同/承诺书含、发票/确认书不含）；承诺书单段、负责人=发票 ATTN、日期=上传当天、不写具体公司名；确认书汇款人=水单付款人；发票英文（英文品名、业务员/负责人英文）；箱单 N.W 留空、G.W/Meas 带单位；不生成 PDF、无 Logo/页眉；一笔款多个单号取金额最大的确认单号。",
+        "版本：" + VERSION + "（2026-12-24）。修改本模板前请先备份；如需新增字段，请同步更新网页与 shared/config.json。",
     ]
     for note in notes:
-        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=NC)
         put(ws, r, 1, "• " + note, font_obj=font(9, False, MUTED), align=LEFT_TOP, border=BORDER)
-        ws.row_dimensions[r].height = 28
+        ws.row_dimensions[r].height = 30
         r += 1
 
     ws.freeze_panes = "A4"
@@ -450,50 +608,58 @@ def build_instructions_sheet(wb):
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
-    ws.print_area = f"A1:F{r}"
+    ws.print_area = f"A1:G{r}"
     return ws
 
 
-def build_workbook(sample_rows=None, title="结汇资料业务信息表（Excel 模板）", with_instructions=True):
+def build_workbook(samples=None, *, title="结汇资料业务信息表（Excel 模板）"):
+    samples = samples or []
     wb = Workbook()
     wb.remove(wb.active)
-    if with_instructions:
-        build_instructions_sheet(wb)
-    sample_by_tpl = {}
-    for s in (sample_rows or []):
-        sample_by_tpl.setdefault(s.get("template"), []).append(s)
+    build_instructions_sheet(wb)
+    by_template = {}
+    for s in samples:
+        by_template.setdefault(s.get("template"), []).append(s)
     for t in TEMPLATES:
-        rows = sample_by_tpl.get(t["code"], [])
-        build_order_sheet(wb, t, sample=rows[0] if rows else None)
+        build_order_sheet(wb, t, by_template.get(t["code"], []))
+    build_payment_sheet(wb, samples)
     build_options_sheet(wb)
-    wb.active = 0 if with_instructions else 1
+    wb.active = 0
     wb.properties.title = title
-    wb.properties.subject = "结汇资料业务信息表"
+    wb.properties.subject = "结汇资料业务信息表（收款台账版）"
     wb.properties.creator = "Global Vertical"
-    wb.properties.description = "业务填写模板；财务上传到结汇资料批量工作台生成六份单证。"
+    wb.properties.description = "A:U 为收款台账格式，V 列起为结汇单证补充项；CNY 自动补充跨境业务人民币结算收款说明。"
     wb.calculation.fullCalcOnLoad = True
     return wb
 
 
 def main():
     PUBLIC.mkdir(parents=True, exist_ok=True)
-    out_dir = ROOT.parent / "deliverables"
-    out_dir.mkdir(exist_ok=True)
-    blank = build_workbook(sample_rows=None, title="结汇资料业务信息表（Excel 模板）")
+    DELIVERABLES.mkdir(exist_ok=True)
+    outputs = []
+    # blank template
+    blank = build_workbook([], title="结汇资料业务信息表（Excel 模板）")
     blank_path = PUBLIC / "template.xlsx"
     blank.save(blank_path)
-    example = build_workbook(sample_rows=SAMPLES, title="结汇资料业务信息表（填写示例）")
+    outputs.append((blank_path, "结汇资料业务信息表_模板.xlsx"))
+    # four USD reference samples
+    example = build_workbook(SAMPLES, title="结汇资料业务信息表（填写示例）")
     example_path = PUBLIC / "example.xlsx"
     example.save(example_path)
-    for src, name in [
-        (blank_path, "结汇资料业务信息表_模板.xlsx"),
-        (example_path, "结汇资料业务信息表_填写示例.xlsx"),
-    ]:
-        (out_dir / name).write_bytes(src.read_bytes())
+    outputs.append((example_path, "结汇资料业务信息表_填写示例.xlsx"))
+    # CNY / multi-receipt example
+    cny = build_workbook(SAMPLES_CNY, title="结汇资料业务信息表（人民币多笔收款示例）")
+    cny_path = PUBLIC / "example-cny.xlsx"
+    cny.save(cny_path)
+    outputs.append((cny_path, "结汇资料业务信息表_人民币多笔收款示例.xlsx"))
+    for src, name in outputs:
+        (DELIVERABLES / name).write_bytes(src.read_bytes())
     print(json.dumps({
-        "blank": str(blank_path), "example": str(example_path),
-        "deliverables": [str(out_dir / "结汇资料业务信息表_模板.xlsx"), str(out_dir / "结汇资料业务信息表_填写示例.xlsx")],
-        "fields": NCOLS, "templates": [t["name"] for t in TEMPLATES],
+        "outputs": [str(s) for s, _ in outputs],
+        "fields": len(FIELDS), "excel_columns": NCOLS,
+        "base_columns": sum(1 for c in EXCEL_COLUMNS if c.get("section") == "reference"),
+        "supplement_columns": sum(1 for c in EXCEL_COLUMNS if c.get("section") != "reference"),
+        "templates": [t["name"] for t in TEMPLATES],
     }, ensure_ascii=False, indent=2))
 
 
