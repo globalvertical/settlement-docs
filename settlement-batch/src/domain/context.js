@@ -112,9 +112,6 @@ export function buildContext(row) {
   const countryEn = countryEntry?.en || row.country_en || '';
   const destinationLabel = countryEntry?.code || row.destination_label || '';
   const airRouting = destinationLabel ? `CN-${destinationLabel}` : '';
-  const airRateCharge = row.channel_freight_estimate === '' || row.channel_freight_estimate === null || row.channel_freight_estimate === undefined
-    ? ''
-    : `${fmtNum(row.channel_freight_estimate)}${currency}`;
 
   // Canonical receipts: a single text field in older data is treated as one payment.
   // `amount` is the net bank-slip amount (fees excluded); `fee` is the handling
@@ -219,7 +216,10 @@ export function buildContext(row) {
     air_weight_unit: 'K',
     air_rate_class: 'Q',
     air_chargeable_weight: airGross,
-    air_rate_charge: airRateCharge,
+    // The reference air waybill's Rate/Charge equals the order amount (e.g.
+    // "51USD" for a 51USD settlement), so derive it from the received total
+    // instead of a separate internal channel-freight estimate.
+    air_rate_charge: received !== '' ? `${received}${currency}` : '',
     air_nature: airNature,
 
     // Cargo & transport

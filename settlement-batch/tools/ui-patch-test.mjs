@@ -93,6 +93,7 @@ assert(airRowText.includes('空运'), 'air row shows air transport chip');
 await airRow.click();
 await page.waitForSelector('.order-modal');
 await page.waitForTimeout(450);
+assert(await page.locator('#edit-channel_freight_estimate').count() === 0, 'optional channel-freight field removed from editor');
 assert(await page.locator('.order-modal .doc-tab').count() === 7, 'air CNY order has CNY statement tab');
 assert(await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).count() === 1, 'air order has Air Waybill tab');
 await page.locator('.order-modal .doc-tab', { hasText: '空运提单' }).click();
@@ -105,7 +106,7 @@ assert(airPreviewText.includes('SKYBRIDGE PTY LTD'), 'air preview consignee');
 assert(airPreviewText.includes('Attn: Liam Chen'), 'air preview ATTN');
 assert(airPreviewText.includes('SHENZHEN') && airPreviewText.includes('MELBOURNE,AUSTRALIA'), 'air preview airports');
 assert(airPreviewText.includes('CZ 3101 / 24DEC'), 'air preview flight/date');
-assert(airPreviewText.includes('8320RMB'), 'air preview rate/charge');
+assert(airPreviewText.includes('23500RMB'), 'air preview rate/charge equals invoice amount');
 assert(airPreviewText.includes('2.8CBM'), 'air preview volume');
 await page.screenshot({ path: path.join(SHOTS, '24-air-waybill.png') });
 

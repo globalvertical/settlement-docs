@@ -84,7 +84,6 @@ function buildHeaderLookup() {
     country: ['客户国家', '客户国家(中文)', '客户国家（中文）', '客户国家（英文）', '国家', '国家（银行水单为准）', '国家(银行水单为准)', '国家(中文)', '国家（中文）', '目的国家', '目的国', '目的地代码', '国家中文', '国家英文'],
     transport_mode: ['海运/空运', '运输方式', '运输方式(海运/空运)', '运输方式（海运/空运）', '海空运'],
     channel_name: ['渠道名称', '渠道名称（预报）', '渠道'],
-    channel_freight_estimate: ['渠道发生运费', '渠道发生运费（预估）', '渠道运费', '预估运费'],
     pol: ['装运港', '起运港', '起运港口', '装货港', '装货港口', '装货港口（国内）'],
     pod: ['目的港', '卸货港', '目的港口', '卸货港口', '卸货港口（国外）'],
     bl_final_destination: ['最终目的地', '提单最终目的地', '最终目的港'],
@@ -110,7 +109,7 @@ function buildHeaderLookup() {
       if (FIELD_BY_KEY[key]) add(alias, key);
     }
   }
-  // Labels of the new tracker-style Excel layout (base A:U + supplemental V:AP).
+  // Labels of the new tracker-style Excel layout (base A:T + supplemental U:AN).
   for (const col of EXCEL_COLUMNS) {
     if (FIELD_BY_KEY[col.key]) {
       add(col.label, col.key);

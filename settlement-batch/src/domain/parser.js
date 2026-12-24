@@ -67,7 +67,7 @@ function readRows(ws) {
  * Parse the uploaded workbook and return a deterministic order list.
  *
  * Layout support:
- *  - New tracker layout (reference columns A:U + supplemental V:AP) on the four
+ *  - New tracker layout (reference columns A:T + supplemental U:AN) on the four
  *    template sheets; first receipt in H/J.
  *  - Older layout (header in row 13, 40/41 columns) remains readable.
  *  - Optional 《收款明细》 sheet: extra receipts (2nd onward) per contract.

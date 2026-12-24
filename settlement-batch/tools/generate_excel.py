@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """Generate the tracker-style Excel template and example workbooks.
 
-Layout follows the user's 《美金结汇资料推进（收款一组）.xlsx》 (A:U columns,
+Layout follows the user's 《美金结汇资料推进（收款一组）.xlsx》 order with the
+internal channel-freight estimate column removed on request (A:T columns,
 tab-per-month style is replaced by our four receipt-title sheets).  Columns
-V:AP are the additional fields that are required to generate the six original
+U:AN are the additional fields that are required to generate the six original
 settlement documents, the CNY statement and multi-receipt details.
 
 The same single config (shared/config.json) drives the web parser and this
@@ -45,7 +46,7 @@ NROWS = 200
 END_ROW = DATA_START + NROWS - 1
 PAYMENT_NAME = PAYMENT_SHEET.get("name", "收款明细")
 WEB_URL = "https://globalvertical.github.io/settlement-docs/batch/"
-VERSION = "v1.4 · 2026-12-24"
+VERSION = "v1.5 · 2026-12-24"
 
 NAVY = "17324D"
 NAVY_2 = "254A6B"
@@ -69,7 +70,7 @@ BASE_WIDTHS = {
     "register_date": 12, "sales_name": 12, "contract_no": 19, "buyer_name": 29,
     "buyer_address": 32, "country": 16, "buyer_phone": 17, "received_amount": 16,
     "currency": 9, "payment_date": 16, "responsible_person": 16, "transport_mode": 11,
-    "channel_name": 14, "channel_freight_estimate": 16, "goods_description": 24,
+    "channel_name": 14, "goods_description": 24,
     "package_qty": 13, "gross_weight": 13, "volume": 13, "vessel_voyage": 23,
     "pol": 18, "pod": 18,
 }
@@ -87,7 +88,6 @@ BASE_HINTS = {
     "responsible_person": "客户为公司的，填对方公司负责人；承诺书会使用。留空时自动用客户联系人/客户名称。",
     "transport_mode": "必须填 海运 或 空运。海运生成海运提单 B/L；空运生成 Air Waybill 空运提单（版式不同）。同时决定人民币收款说明的国际收支编码：海运 222011，空运 222021。",
     "channel_name": "物流渠道名称（预报），选填，仅业务跟踪。",
-    "channel_freight_estimate": "渠道发生运费（预估），选填，仅业务跟踪。",
     "goods_description": "货品名称，进入发票、合同、提单、装箱单；请填英文。若含中文，必须在补充区“英文品名”填英文。",
     "package_qty": "即包装数量/单证的件数，建议写 62 CTNS、3 PACKS 这类带单位格式。",
     "gross_weight": "可只填数字（按 kg），系统自动换算为 xxx KGS。",
@@ -190,7 +190,7 @@ def sample_cell(sample: dict, col: dict):
 
 
 # ---------------------------------------------------------------------------
-# Order sheets (A:U reference + V:AP supplement)
+# Order sheets (A:T reference + U:AN supplement)
 # ---------------------------------------------------------------------------
 def build_order_sheet(wb, template, samples=None):
     samples = samples or []
@@ -204,7 +204,7 @@ def build_order_sheet(wb, template, samples=None):
         f"Global Vertical  ｜  结汇资料业务信息表 · {template['sheet']}  ｜  默认收款抬头：{template['name']}  ｜  "
         f"合同账户：{fam['contract_account']}  ｜  发票账户：{fam['invoice_account']}\n"
         "注意：一笔款对应多个单号时，只填写金额最大的那个单号作为确认单号，并在交给财务时说明各单号对应金额。\n"
-        "填写规则：① A:U 与收款台账列顺序一致，V 列起为生成单证所需补充项（带 * 必填）。"
+        "填写规则：① A:T 沿用收款台账列顺序（已按要求删除“渠道发生运费（预估）”列），U 列起为生成单证所需补充项（带 * 必填）。"
         "② 第 1 笔收款填 H 列金额 / J 列日期 + 首笔手续费；同一合同第 2 笔及以后填《收款明细》（含手续费）。"
         "③ H 列金额为银行水单实际入账（不含手续费）；合同/承诺书金额=收款金额+手续费，发票/确认书金额=收款金额。"
         "④ 海运生成海运提单 B/L，空运生成 Air Waybill 空运提单；运输方式在 L 列必选。"
@@ -234,7 +234,7 @@ def build_order_sheet(wb, template, samples=None):
             width = max(10, min(field.get("width", 16), 42))
         ws.column_dimensions[get_column_letter(i)].width = width
     ws.row_dimensions[HEADER_ROW].height = 56
-    # Visual boundary before the supplemental block (V column)
+    # Visual boundary before the supplemental block (U column)
     first_supp = next((i for i, c in enumerate(EXCEL_COLUMNS, start=1) if c.get("section") != "reference"), None)
     if first_supp:
         medium = Side(style="medium", color=COPPER)
@@ -475,7 +475,7 @@ def build_instructions_sheet(wb):
     put(ws, 1, 1, "Global Vertical · 结汇资料业务信息表（收款台账版）", font_obj=font(20, True, WHITE), fill_obj=fill(NAVY), align=Alignment(horizontal="left", vertical="center", indent=1))
     ws.row_dimensions[1].height = 44
     ws.merge_cells(f"A2:{get_column_letter(NC)}2")
-    put(ws, 2, 1, "A:U 按你提供的《美金结汇资料推进（收款一组）》台账格式；V 列起补齐生成结汇单证所需内容；多笔收款与人民币收款说明已内置。", font_obj=font(10.5, True, COPPER), fill_obj=fill(CREAM), align=Alignment(horizontal="left", vertical="center", indent=1))
+    put(ws, 2, 1, "A:T 按你提供的《美金结汇资料推进（收款一组）》列顺序（已按要求删除“渠道发生运费（预估）”列）；U 列起补齐生成结汇单证所需内容；多笔收款与人民币收款说明已内置。", font_obj=font(10.5, True, COPPER), fill_obj=fill(CREAM), align=Alignment(horizontal="left", vertical="center", indent=1))
     ws.row_dimensions[2].height = 26
     ws.merge_cells(f"A3:{get_column_letter(NC)}3")
     put(ws, 3, 1, f"网页地址：{WEB_URL}      版本：{VERSION}", font_obj=font(9.5, False, MUTED), align=Alignment(horizontal="left", vertical="center", indent=1))
@@ -484,7 +484,7 @@ def build_instructions_sheet(wb):
     r = 5
     section_title(ws, r, "一、使用流程（业务只需填写 Excel；财务只用一个网页）", NC); r += 1
     steps = [
-        ("1", "业务填写", "在四张收款抬头工作表中按单号逐行填写；A:U 按原收款台账格式，V 列起为单证补充项（带 * 必填）。"),
+        ("1", "业务填写", "在四张收款抬头工作表中按单号逐行填写；A:T 按原收款台账顺序（已去掉“渠道发生运费（预估）”），U 列起为单证补充项（带 * 必填）。"),
         ("2", "多笔收款", "每单第 1 笔款填主表 H 列（金额，不含手续费）、J 列（日期）、补充区“手续费（第1笔）”；同一合同第 2 笔及以后填《收款明细》（合同订单号必须一致，金额不含手续费，手续费另填）。"),
         ("3", "交给财务", "业务只把填好的 Excel 交给财务；一张或多张业务工作表都可一次交给财务。"),
         ("4", "财务上传", "财务打开网页，拖入一个或多个 Excel；系统自动按工作表 + 每行收款抬头识别、合并所有单号与多笔收款。"),
@@ -532,14 +532,15 @@ def build_instructions_sheet(wb):
         "【手续费】H 列 /《收款明细》的“收款金额”均为银行水单实际入账、不含手续费。手续费填在“手续费（第1笔）”或明细行“手续费”列：合同/承诺书用含手续费金额 = 收款金额 + 手续费；发票/确认书用不含手续费金额 = 收款金额；人民币收款说明按不含手续费金额合计。没有手续费可留空。",
         "【多笔收款】承诺书会写“收到 XX 于 12月18日付的一笔款 RMB19219 和于 12月18日付的一笔款 RMB49935，合计 RMB69154”（有手续费时为含手续费金额）；款项性质确认书逐笔列明日期/不含手续费金额/汇款人，并显示合计；人民币收款说明在备注逐笔列示。",
         "【自动金额】H 列只是第 1 笔，不是合计。到账合计由系统汇总所有收款；合同/承诺书金额自动=收款+手续费，发票/确认书金额自动=收款。无需另填合同/发票金额。",
+        "【结汇单据里的运费】发票 Freight Fee、空运提单 Rate/Charge 和合同/确认书的出口海运费表述都是结汇单证内容，必须保留；系统自动取实际收款（不含手续费，与发票金额一致），不需要业务另填独立的运费预估。",
         "币种：人民币收款在 I 列填 CNY（或 RMB / 人民币）；系统按“收款币种=人民币”额外生成《跨境业务人民币结算收款说明》，单证中人民币显示 RMB。其他币种不生成该说明。",
         "运输方式（L 列）必选：海运生成海运提单 B/L；空运生成 Air Waybill 空运提单（版式自动切换）。人民币收款说明国际收支编码：海运 222011 / 空运 222021。旧版没有 L 列的 Excel 自动默认海运。",
         "国家（F 列）可填中文名、英文名或国家代码（如 澳大利亚 / Australia / AUS / AU），系统自动换算合同/确认书/目的地代码；下拉只作建议。",
-        "数量（P 列）就是单证里的包装数量，建议写 62 CTNS；毛重（Q 列）、体积（R 列）可只填数字或带单位，系统统一为 KGS / CBM。箱单 N.W 按你的要求留空，不填。",
-        "【英文发票】合同/发票为英文单证：货品名称建议直接填英文；如 O 列含中文，必须在补充区“英文品名”填英文。业务员英文名可留空，系统把中文姓名自动转拼音；发票 SHIPPER ATTN 与承诺书负责人均为 K 列负责人（中文自动转拼音）。款项性质确认书的汇款人取水单付款人（补充区“付款人名称”，留空=客户付款名称），不取发票 ATTN。",
+        "数量（O 列）就是单证里的包装数量，建议写 62 CTNS；毛重（P 列）、体积（Q 列）可只填数字或带单位，系统统一为 KGS / CBM。箱单 N.W 按你的要求留空，不填。",
+        "【英文发票】合同/发票为英文单证：货品名称建议直接填英文；如 N 列含中文，必须在补充区“英文品名”填英文。业务员英文名可留空，系统把中文姓名自动转拼音；发票 SHIPPER ATTN 与承诺书负责人均为 K 列负责人（中文自动转拼音）。款项性质确认书的汇款人取水单付款人（补充区“付款人名称”，留空=客户付款名称），不取发票 ATTN。",
         "【承诺书】正文不再分段；负责人=发票 ATTN；因付款公司没有公章时只写“付款公司没有公章”，不再写具体付款公司名称；承诺书落款日期=上传/处理当天（不是“确认书出具日期”）。确认书落款日期仍用“确认书出具日期”。",
         "带 * 的列必填；无 * 列可留空自动：发票号/提单号=合同订单号；业务员英文名=业务员拼音；负责人=客户付款名称；付款人=客户付款名称；确认书相对方=客户名称；最终目的地=目的港；唛头=N/M；确认书勾选=一致。",
-        "V 列“收款抬头”默认已预填本表模板；若要同一张表里混用其他抬头，可在该行下拉改用其他抬头，系统按该行抬头切换卖方、账户和统一社会信用代码（网页会提示核对）。",
+        "U 列“收款抬头”默认已预填本表模板；若要同一张表里混用其他抬头，可在该行下拉改用其他抬头，系统按该行抬头切换卖方、账户和统一社会信用代码（网页会提示核对）。",
         "请不要修改第 2 行表头、工作表名称；如需新增月度文件，复制整个工作簿，保持四个收款抬头工作表名称不变。不要合并数据行；不要另存为 .xls / .csv。",
         "网页生成和导出的都是参考包原本的 Word / Excel 格式（xlsx / docx），不生成 PDF；不带公司 Logo、不带页眉，便于后续修改和盖章。ZIP 中每个单号一个文件夹。",
     ]
@@ -593,7 +594,7 @@ def build_instructions_sheet(wb):
 
     section_title(ws, r, "六、参考来源与版本信息", NC); r += 1
     notes = [
-        "版式参考：E:\\结汇资料\\参考数据\\美金结汇资料推进（收款一组）.xlsx（A:U 列顺序与列名）。必填字段参考：四个收款抬头压缩包中的六份结汇单证。",
+        "版式参考：E:\\结汇资料\\参考数据\\美金结汇资料推进（收款一组）.xlsx（按用户要求删除“渠道发生运费（预估）”列，其余列顺序不变）。必填字段参考：四个收款抬头压缩包中的六份结汇单证。",
         "人民币补丁来源：E:\\结汇资料\\参考数据\\跨境业务人民币结算收款说明.doc。该表仅有 CNY 单证触发；收款人名称/统一社会信用代码按收款抬头自动带入。",
         "运输方式与国际收支编码：海运 222011，空运 222021。",
         "2026-12-24 补丁：手续费（合同/承诺书含、发票/确认书不含）；承诺书单段、负责人=发票 ATTN、日期=上传当天、不写具体公司名；确认书汇款人=水单付款人；发票英文（英文品名、业务员/负责人英文）；箱单 N.W 留空、G.W/Meas 带单位；不生成 PDF、无 Logo/页眉；一笔款多个单号取金额最大的确认单号。",
@@ -631,7 +632,7 @@ def build_workbook(samples=None, *, title="结汇资料业务信息表（Excel �
     wb.properties.title = title
     wb.properties.subject = "结汇资料业务信息表（收款台账版）"
     wb.properties.creator = "Global Vertical"
-    wb.properties.description = "A:U 为收款台账格式，V 列起为结汇单证补充项；CNY 自动补充跨境业务人民币结算收款说明。"
+    wb.properties.description = "A:T 为收款台账精简格式（已删除渠道发生运费预估），U 列起为结汇单证补充项；CNY 自动补充跨境业务人民币结算收款说明。"
     wb.calculation.fullCalcOnLoad = True
     return wb
 

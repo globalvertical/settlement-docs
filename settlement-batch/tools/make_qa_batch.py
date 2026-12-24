@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Build the 9-order QA workbook, its invalid variant and two split files.
 
-Uses the same generator as the public template (tracker A:U + supplemental
-V:AO + separate 收款明细).  All QA orders are USD unless explicitly noted.
+Uses the same generator as the public template (tracker-order A:T after the
+optional channel-freight column was removed + supplemental U:AN + separate
+收款明细).  All QA orders are USD unless explicitly noted.
 """
 from __future__ import annotations
 

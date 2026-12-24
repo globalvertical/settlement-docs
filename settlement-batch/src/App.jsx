@@ -230,7 +230,7 @@ function UploadScreen({ onFiles, busy, onPickFile, dragActive, setDragActive, er
         <div className="eyebrow"><span className="eyebrow-line" /> 业务一张表 · 财务一键出</div>
         <h1>一张 Excel，<br /><em>批量出齐</em>整套结汇资料</h1>
         <p className="hero-lead">
-          收款台账格式：A:U 保持你习惯的字段，后面补齐单证必填项。同一客户多笔款逐笔说明；
+          收款台账精简版：A:T 沿用习惯字段（已删除“渠道发生运费（预估）”），后面补齐单证必填项。同一客户多笔款逐笔说明；
           财务上传后自动生成六份单证（人民币多一份收款说明），可预览、修改、按业务员打包导出。
         </p>
         <div className="hero-features">
@@ -268,7 +268,7 @@ function UploadScreen({ onFiles, busy, onPickFile, dragActive, setDragActive, er
         <div className="upload-downloads">
           <button type="button" className="download-tile primary" onClick={() => downloadTemplate('template')}>
             <span><Download size={17} /></span>
-            <div><strong>下载空白 Excel 模板</strong><small>A:U 收款台账格式 · V 列起补齐单证必填 · {FIELDS.length} 字段</small></div>
+            <div><strong>下载空白 Excel 模板</strong><small>A:T 收款台账精简版 · U 列起补齐单证必填 · {FIELDS.length} 字段</small></div>
           </button>
           <button type="button" className="download-tile" onClick={() => downloadTemplate('example')}>
             <span><FileSpreadsheet size={17} /></span>

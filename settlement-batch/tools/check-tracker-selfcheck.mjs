@@ -10,7 +10,7 @@ import { parseWorkbook } from '../src/domain/parser.js';
  *   node tools/check-tracker-selfcheck.mjs ["E:\...\美金结汇资料推进（收款一组）.xlsx"]
  *
  * It only reads the file: it reports which rows the web parser recognizes and
- * which mandatory fields (required by the new 41-column template) are absent.
+ * which mandatory fields (required by the new 40-column template) are absent.
  * A non-zero exit means at least one row cannot generate compliant documents
  * as-is. It does not fabricate missing contract numbers/dates/IDs.
  */

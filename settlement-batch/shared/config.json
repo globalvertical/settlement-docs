@@ -522,15 +522,6 @@
       "hint": "物流渠道名称（选填，仅用于业务跟踪；不进入银行单证正文）。"
     },
     {
-      "key": "channel_freight_estimate",
-      "label": "渠道发生运费（预估）",
-      "required": false,
-      "type": "number",
-      "width": 18,
-      "group": "运输与货物",
-      "hint": "渠道预估运费（选填，仅用于业务跟踪；不进入银行单证正文）。"
-    },
-    {
       "key": "first_payment_fee",
       "label": "手续费（第1笔）",
       "required": false,
@@ -772,12 +763,6 @@
     {
       "key": "channel_name",
       "label": "渠道名称（预报）",
-      "required": false,
-      "section": "reference"
-    },
-    {
-      "key": "channel_freight_estimate",
-      "label": "渠道发生运费（预估）",
       "required": false,
       "section": "reference"
     },

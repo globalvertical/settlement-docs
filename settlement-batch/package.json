@@ -1,6 +1,6 @@
 {
   "name": "settlement-batch",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "结汇资料批量工作台：收款台账 Excel → 财务上传 → 批量生成、预览、修改、按业务员导出 Office 原件 ZIP；含多笔收款、手续费、人民币收款说明",
